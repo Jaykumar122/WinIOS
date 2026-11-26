@@ -182,6 +182,8 @@ struct MachOIntegrationResult {
     // Explicit audit flags: honest distinction between pure upstream bytes and stubbed linkage.
     bool has_test_harness_stubs{false};
     bool has_winios_architectural_bindings{false};
+    bool has_unpatched_relocations{false};
+    std::size_t unpatched_authenticated_relocations{0};
     std::vector<std::string> unresolved_symbols;
     std::vector<std::string> stub_symbols;
 

@@ -1094,9 +1094,12 @@ MachOIntegrationResult MachOObjectIntegrator::link_object(
         out.relocations.push_back(entry);
     }
 
-    if (opts.require_all_relocations_resolved && !out.unresolved_symbols.empty()) {
+    if (opts.require_all_relocations_resolved &&
+        (!out.unresolved_symbols.empty() || out.has_unpatched_relocations || out.unpatched_authenticated_relocations > 0u)) {
         out.status = ObjectIntegrationStatus::UnresolvedExternal;
-        out.error_message = "Unresolved external symbol(s): " + out.unresolved_symbols.front();
+        out.error_message = !out.unresolved_symbols.empty()
+            ? ("Unresolved external symbol(s): " + out.unresolved_symbols.front())
+            : "Unpatched relocation(s) remain under strict resolution";
         return out;
     }
 
@@ -1231,7 +1234,10 @@ MachOBoundedContainerResult MachOObjectIntegrator::build_bounded_macho_execute(
     hdr.filetype   = kMhExecute;
     hdr.ncmds      = ncmds;
     hdr.sizeofcmds = sizeofcmds;
-    hdr.flags      = link.unresolved_symbols.empty() ? 0x00000001u : 0u; // MH_NOUNDEFS only if fully resolved
+    hdr.flags      = (link.unresolved_symbols.empty() && !link.has_unpatched_relocations &&
+                      link.unpatched_authenticated_relocations == 0u)
+                         ? 0x00000001u
+                         : 0u; // MH_NOUNDEFS only if fully resolved and patched
     hdr.reserved   = 0u;
 
     MachOSegmentCommand64 seg_text{};
@@ -1356,8 +1362,8 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
     std::uint64_t data_cursor   = opts.data_base_va;
 
     auto classify_vm_prot = [](const MachOObjectSectionInfo& sec) noexcept -> std::uint32_t {
-        if (sec.segname == "__TEXT" &&
-            (sec.sectname == "__text" || (sec.flags & (kSecAttrPureInsn | kSecAttrSomeInsn)) != 0u)) {
+        if ((sec.flags & (kSecAttrPureInsn | kSecAttrSomeInsn)) != 0u ||
+            (sec.segname == "__TEXT" && sec.sectname == "__text")) {
             return 0x5u; // R | X (strict W^X)
         }
         if (sec.segname == "__TEXT" || sec.segname == "__DATA_CONST") {
@@ -1399,6 +1405,12 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
             staged.vm_prot      = prot;
             staged.is_zerofill  = sec.is_zerofill;
             if (sec.is_zerofill) {
+                constexpr std::uint64_t kMaxZerofillBytes = 0x04000000ULL; // 64 MiB safety cap
+                if (sec.size > kMaxZerofillBytes) {
+                    out.status = ObjectIntegrationStatus::MemoryBoundsExceeded;
+                    out.error_message = "Zerofill section exceeds 64 MiB bounded limit: " + sec.sectname;
+                    return out;
+                }
                 staged.bytes.assign(static_cast<std::size_t>(sec.size), 0u);
             } else {
                 staged.bytes = sec.bytes;
@@ -1499,10 +1511,9 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
                 }
             } else if (sym.is_common) {
                 const std::uint64_t comm_sz = sym.n_value > 0u ? sym.n_value : 8u;
-                const std::uint64_t align_log2 = static_cast<std::uint64_t>((sym.n_desc >> 8u) & 0x0Fu);
-                const std::uint64_t raw_align = (align_log2 > 0u && align_log2 <= 14u)
-                    ? (std::uint64_t{1} << align_log2)
-                    : 8u;
+                const std::uint64_t raw_log2 = static_cast<std::uint64_t>((sym.n_desc >> 8u) & 0x0Fu);
+                const std::uint64_t clamped_log2 = (raw_log2 > 14u) ? 14u : raw_log2;
+                const std::uint64_t raw_align = (clamped_log2 > 0u) ? (std::uint64_t{1} << clamped_log2) : 8u;
                 const std::uint64_t comm_align = raw_align < 8u ? 8u : raw_align;
                 auto& cd = common_defs[sym.name];
                 if (comm_sz > cd.size) cd.size = comm_sz;
@@ -1535,6 +1546,12 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
             global_defs[cname] = {0u, cd.va, false, SymbolProvenanceClassification::GenuineUpstream};
         }
         if (common_total_size > 0u) {
+            constexpr std::uint64_t kMaxCommonBytes = 0x04000000ULL; // 64 MiB safety cap
+            if (common_total_size > kMaxCommonBytes) {
+                out.status = ObjectIntegrationStatus::MemoryBoundsExceeded;
+                out.error_message = "__DATA,__common allocation exceeds 64 MiB bounded limit";
+                return out;
+            }
             MachOStagedSection common_sec;
             common_sec.object_label = "winios-common-alloc";
             common_sec.segname      = "__DATA";
@@ -1787,8 +1804,10 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
 
             auto resolve_reloc_target = [&](const MachORelocEntry& e,
                                             std::uint64_t& out_va,
+                                            std::uint64_t& out_sec_orig_addr,
                                             std::string& out_name,
                                             SymbolProvenanceClassification& out_cls) -> bool {
+                out_sec_orig_addr = 0u;
                 if (e.is_extern) {
                     if (e.symbol_index >= obj_symbols[oi].size()) {
                         return false;
@@ -1812,6 +1831,7 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
                                        parsed.sections[tgt_sec_idx].sectname;
                             out_cls = SymbolProvenanceClassification::GenuineUpstream;
                             out_va = sec_map[oi][tgt_sec_idx].va;
+                            out_sec_orig_addr = parsed.sections[tgt_sec_idx].addr;
                             return true;
                         }
                     }
@@ -1896,9 +1916,10 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
                         }
                         (void)checked_add_u64(sec_va, static_cast<std::uint64_t>(entry.r_address), entry.site_va);
                         std::uint64_t sub_va = 0;
+                        std::uint64_t sub_orig_addr = 0;
                         std::string sub_name;
                         SymbolProvenanceClassification sub_cls = SymbolProvenanceClassification::UnresolvedExternal;
-                        const bool sub_ok = resolve_reloc_target(entry, sub_va, sub_name, sub_cls);
+                        const bool sub_ok = resolve_reloc_target(entry, sub_va, sub_orig_addr, sub_name, sub_cls);
                         entry.target_symbol = sub_name;
                         entry.target_classification = sub_cls;
                         entry.target_va = sub_va;
@@ -1932,9 +1953,10 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
                         }
                         (void)checked_add_u64(sec_va, static_cast<std::uint64_t>(entry.r_address), entry.site_va);
                         std::uint64_t min_va = 0;
+                        std::uint64_t min_orig_addr = 0;
                         std::string min_name;
                         SymbolProvenanceClassification min_cls = SymbolProvenanceClassification::UnresolvedExternal;
-                        const bool min_ok = resolve_reloc_target(entry, min_va, min_name, min_cls);
+                        const bool min_ok = resolve_reloc_target(entry, min_va, min_orig_addr, min_name, min_cls);
                         entry.target_symbol = min_name + "-" + pending_sub_name;
                         entry.target_classification = min_cls;
 
@@ -1990,9 +2012,10 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
                         }
                         (void)checked_add_u64(sec_va, static_cast<std::uint64_t>(entry.r_address), entry.site_va);
                         std::uint64_t base_va = 0;
+                        std::uint64_t sec_orig_addr = 0;
                         std::string tgt_name;
                         SymbolProvenanceClassification tgt_cls = SymbolProvenanceClassification::UnresolvedExternal;
-                        const bool tgt_ok = resolve_reloc_target(entry, base_va, tgt_name, tgt_cls);
+                        const bool tgt_ok = resolve_reloc_target(entry, base_va, sec_orig_addr, tgt_name, tgt_cls);
                         entry.target_symbol = tgt_name;
                         entry.target_classification = tgt_cls;
 
@@ -2001,10 +2024,19 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
                             const std::int64_t inplace_addend = is8
                                 ? read_i64_le(staged_bytes.data() + entry.r_address)
                                 : static_cast<std::int64_t>(read_i32_le(staged_bytes.data() + entry.r_address));
-                            std::uint64_t patched_va = 0;
-                            if (!checked_apply_signed_addend(base_va, inplace_addend + cur_addend, patched_va)) {
+                            std::int64_t combined_addend = 0;
+                            std::int64_t orig_bias = 0;
+                            if (!checked_add_i64(inplace_addend, cur_addend, combined_addend) ||
+                                !checked_sub_u64_to_i64(0u, sec_orig_addr, orig_bias) ||
+                                !checked_add_i64(combined_addend, orig_bias, combined_addend)) {
                                 out.status = ObjectIntegrationStatus::IntegerOverflow;
                                 out.error_message = "UNSIGNED reloc addend overflow for " + tgt_name;
+                                return out;
+                            }
+                            std::uint64_t patched_va = 0;
+                            if (!checked_apply_signed_addend(base_va, combined_addend, patched_va)) {
+                                out.status = ObjectIntegrationStatus::IntegerOverflow;
+                                out.error_message = "UNSIGNED reloc VA overflow for " + tgt_name;
                                 return out;
                             }
                             if (!is8 && patched_va > 0xFFFFFFFFULL) {
@@ -2013,7 +2045,7 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
                                 return out;
                             }
                             entry.target_va = patched_va;
-                            entry.addend = inplace_addend + cur_addend;
+                            entry.addend = combined_addend;
                             if (is8) {
                                 entry.original_qword = read_u64_le(staged_bytes.data() + entry.r_address);
                                 write_u64_le(staged_bytes.data() + entry.r_address, patched_va);
@@ -2031,7 +2063,7 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
 
                     // ARM64_RELOC_AUTHENTICATED_POINTER (type 11): ARM64e signed 8-byte data pointer.
                     // In-place 64-bit encoding:
-                    //   bit 63      = authenticated flag (1)
+                    //   bit 63      = authenticated flag (must be 1)
                     //   bits 50:49  = PAC key (0=IA, 1=IB, 2=DA, 3=DB)
                     //   bit 48      = address diversity flag (1 = blend site VA with 16-bit diversity)
                     //   bits 47:32  = 16-bit diversity discriminator
@@ -2051,10 +2083,17 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
                         const std::uint64_t existing_qword = read_u64_le(staged_bytes.data() + entry.r_address);
                         entry.original_qword = existing_qword;
 
+                        if (((existing_qword >> 63u) & 1ULL) == 0ULL) {
+                            out.status = ObjectIntegrationStatus::RelocationOpcodeMismatch;
+                            out.error_message = "AUTHENTICATED_POINTER slot missing bit 63 authenticated flag";
+                            return out;
+                        }
+
                         std::uint64_t base_va = 0;
+                        std::uint64_t sec_orig_addr = 0;
                         std::string tgt_name;
                         SymbolProvenanceClassification tgt_cls = SymbolProvenanceClassification::UnresolvedExternal;
-                        const bool tgt_ok = resolve_reloc_target(entry, base_va, tgt_name, tgt_cls);
+                        const bool tgt_ok = resolve_reloc_target(entry, base_va, sec_orig_addr, tgt_name, tgt_cls);
                         entry.target_symbol = tgt_name;
                         entry.target_classification = tgt_cls;
 
@@ -2072,10 +2111,19 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
                             const std::uint16_t diversity = static_cast<std::uint16_t>((existing_qword >> 32u) & 0xFFFFULL);
                             const std::int32_t addend32 = static_cast<std::int32_t>(static_cast<std::uint32_t>(existing_qword & 0xFFFFFFFFULL));
 
-                            std::uint64_t eff_target_va = 0;
-                            if (!checked_apply_signed_addend(base_va, static_cast<std::int64_t>(addend32) + cur_addend, eff_target_va)) {
+                            std::int64_t combined_addend = 0;
+                            std::int64_t orig_bias = 0;
+                            if (!checked_add_i64(static_cast<std::int64_t>(addend32), cur_addend, combined_addend) ||
+                                !checked_sub_u64_to_i64(0u, sec_orig_addr, orig_bias) ||
+                                !checked_add_i64(combined_addend, orig_bias, combined_addend)) {
                                 out.status = ObjectIntegrationStatus::IntegerOverflow;
                                 out.error_message = "AUTHENTICATED_POINTER addend overflow for " + tgt_name;
+                                return out;
+                            }
+                            std::uint64_t eff_target_va = 0;
+                            if (!checked_apply_signed_addend(base_va, combined_addend, eff_target_va)) {
+                                out.status = ObjectIntegrationStatus::IntegerOverflow;
+                                out.error_message = "AUTHENTICATED_POINTER target VA overflow for " + tgt_name;
                                 return out;
                             }
                             const std::uint64_t modifier = addr_div
@@ -2088,22 +2136,21 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
                             write_u64_le(staged_bytes.data() + entry.r_address, signed_ptr);
                             entry.patched_qword = signed_ptr;
                             entry.target_va = eff_target_va;
-                            entry.addend = static_cast<std::int64_t>(addend32) + cur_addend;
+                            entry.addend = combined_addend;
                             entry.patched = true;
                         } else {
                             entry.target_va = base_va;
                             entry.patched = false;
+                            out.has_unpatched_relocations = true;
                             ++out.unpatched_authenticated_relocations;
-                            record_unresolved(tgt_name);
+                            if (!tgt_ok) {
+                                record_unresolved(tgt_name);
+                            }
                         }
                         out.relocations.push_back(entry);
                         continue;
                     }
 
-                    if (!opts.require_all_relocations_resolved) {
-                        out.relocations.push_back(entry);
-                        continue;
-                    }
                     out.status = ObjectIntegrationStatus::UnsupportedRelocationType;
                     out.error_message = "Unsupported non-code relocation in " + sec.segname + "," + sec.sectname;
                     return out;
@@ -2154,9 +2201,10 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
                 }
 
                 std::uint64_t target_base_va = 0;
+                std::uint64_t target_sec_orig_addr = 0;
                 std::string target_name;
                 SymbolProvenanceClassification target_cls = SymbolProvenanceClassification::UnresolvedExternal;
-                const bool target_resolved = resolve_reloc_target(entry, target_base_va, target_name, target_cls);
+                const bool target_resolved = resolve_reloc_target(entry, target_base_va, target_sec_orig_addr, target_name, target_cls);
                 entry.target_symbol = target_name;
                 entry.target_classification = target_cls;
                 if (!checked_add_u64(sec_va, off, entry.site_va)) {
@@ -2171,8 +2219,17 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
                     continue;
                 }
 
+                std::int64_t code_addend = cur_addend;
+                std::int64_t orig_bias = 0;
+                if (!checked_sub_u64_to_i64(0u, target_sec_orig_addr, orig_bias) ||
+                    !checked_add_i64(code_addend, orig_bias, code_addend)) {
+                    out.status = ObjectIntegrationStatus::IntegerOverflow;
+                    out.error_message = "Overflow adjusting section-relative code addend for " + target_name;
+                    return out;
+                }
+
                 std::uint64_t eff_target_va = 0;
-                if (!checked_apply_signed_addend(target_base_va, cur_addend, eff_target_va)) {
+                if (!checked_apply_signed_addend(target_base_va, code_addend, eff_target_va)) {
                     out.status = ObjectIntegrationStatus::IntegerOverflow;
                     out.error_message = "Overflow applying relocation addend for " + target_name;
                     return out;
@@ -2235,9 +2292,12 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
         }
     }
 
-    if (opts.require_all_relocations_resolved && !out.unresolved_symbols.empty()) {
+    if (opts.require_all_relocations_resolved &&
+        (!out.unresolved_symbols.empty() || out.has_unpatched_relocations || out.unpatched_authenticated_relocations > 0u)) {
         out.status = ObjectIntegrationStatus::UnresolvedExternal;
-        out.error_message = "Unresolved external symbol(s): " + out.unresolved_symbols.front();
+        out.error_message = !out.unresolved_symbols.empty()
+            ? ("Unresolved external symbol(s): " + out.unresolved_symbols.front())
+            : "Unpatched relocation(s) remain under strict resolution";
         return out;
     }
 
@@ -2314,12 +2374,32 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
         }
     }
 
-    // Emit unified resolved_symbols list (defined + common + external bindings + boundary symbols).
+    // Emit unified resolved_symbols list (winning global_defs + locals + external bindings + boundary symbols).
+    std::map<std::string, bool> emitted_global;
     for (std::size_t oi = 0; oi < obj_symbols.size(); ++oi) {
         for (const auto& sym : obj_symbols[oi]) {
-            if (!sym.is_stab && (sym.is_defined || sym.is_common) && sym.is_resolved) {
-                out.resolved_symbols.push_back(sym);
+            if (sym.is_stab || !(sym.is_defined || sym.is_common) || !sym.is_resolved) {
+                continue;
             }
+            if (sym.is_external) {
+                auto git = global_defs.find(sym.name);
+                if (git != global_defs.end()) {
+                    if (sym.is_defined && git->second.owner_obj != oi) {
+                        continue; // Skip losing weak/duplicate external
+                    }
+                    if (sym.is_common && git->second.va != sym.resolved_va) {
+                        continue; // Skip overridden COMMON
+                    }
+                    if (!sym.is_common && (sym.n_desc & kNDescWeakDef) != 0u && !git->second.is_weak) {
+                        continue; // Skip weak entry beaten by strong in same object
+                    }
+                    if (emitted_global[sym.name]) {
+                        continue;
+                    }
+                    emitted_global[sym.name] = true;
+                }
+            }
+            out.resolved_symbols.push_back(sym);
         }
     }
     for (const auto& [_, bsym] : resolved_external_bindings) {
@@ -2396,9 +2476,15 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::stage_objects_in_memory(
         };
         if (!add_seg("__TEXT", GuestMemoryRegionType::KernelImage, out.text_va, out.text_size) ||
             !add_seg("__RODATA", GuestMemoryRegionType::KernelImage, out.rodata_va, out.rodata_size) ||
-            !add_seg("__DATA", GuestMemoryRegionType::KernelImage, out.data_va, out.data_size) ||
-            !add_seg("__STUB_TEXT", GuestMemoryRegionType::KernelImage, out.stub_va, out.stub_size)) {
+            !add_seg("__DATA", GuestMemoryRegionType::KernelImage, out.data_va, out.data_size)) {
             return out;
+        }
+        for (const auto& s : out.staged_sections) {
+            if (s.segname == "__ARCH_TEXT" || s.segname == "__STUB_TEXT") {
+                if (!add_seg(s.segname, GuestMemoryRegionType::KernelImage, s.va, s.size)) {
+                    return out;
+                }
+            }
         }
     }
 
@@ -2490,7 +2576,10 @@ MachOMultiObjectContainerResult MachOObjectIntegrator::build_bounded_multi_objec
     hdr.filetype   = kMhExecute;
     hdr.ncmds      = ncmds;
     hdr.sizeofcmds = sizeofcmds;
-    hdr.flags      = link.unresolved_symbols.empty() ? 0x00000001u : 0u; // MH_NOUNDEFS only if fully resolved
+    hdr.flags      = (link.unresolved_symbols.empty() && !link.has_unpatched_relocations &&
+                      link.unpatched_authenticated_relocations == 0u)
+                         ? 0x00000001u
+                         : 0u; // MH_NOUNDEFS only if fully resolved and patched
 
     std::vector<std::uint8_t> bin(static_cast<std::size_t>(cur_fileoff), 0u);
     std::size_t woff = 0;

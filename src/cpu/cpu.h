@@ -408,6 +408,10 @@ public:
     bool get_pstate_ssbs() const noexcept { return pstate_ssbs_; }
     void set_pstate_ssbs(bool ssbs) noexcept { pstate_ssbs_ = ssbs; }
 
+    // Campaign 284: PSTATE.PAN (bit 22). Privileged Access Never process state bit.
+    bool get_pstate_pan() const noexcept { return pstate_pan_; }
+    void set_pstate_pan(bool pan) noexcept { pstate_pan_ = pan; }
+
     // Evaluates whether Software Step is active in the current execution state.
     bool is_software_step_active() const noexcept;
     void on_instruction_retired_step(bool is_exclusive, std::uint64_t stepped_pc = 0);
@@ -658,6 +662,8 @@ private:
     bool pstate_ss_{false};
     // pstate_ssbs_: PSTATE.SSBS (Speculative Store Bypass Safe bit, bit 12).
     bool pstate_ssbs_{false};
+    // pstate_pan_: PSTATE.PAN (Privileged Access Never bit, bit 22).
+    bool pstate_pan_{false};
     // Phase 36: see architectural_exceptions().
     bool architectural_exceptions_{false};
     // Phase 37: MMU translation subsystem

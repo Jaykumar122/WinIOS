@@ -1,0 +1,80 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "cpu/cpu.h"
+#include "cpu/pointer_auth.h"
+#include "loader/macho_object_integrator.h"
+#include "memory/memory.h"
+
+namespace winios::loader {
+
+struct XnuRunnerConfig {
+    std::uint64_t text_base_va{0x00010000ULL};
+    std::uint64_t rodata_base_va{0x00100000ULL};
+    std::uint64_t data_base_va{0x00200000ULL};
+    std::uint64_t stub_base_va{0x00400000ULL};
+    std::uint64_t virtual_base_bias{0ULL};
+    std::size_t   ram_size_bytes{0x00800000ULL}; // 8 MiB guest RAM
+    winios::cpu::PacKeyRing pac_keys{};
+    std::vector<BoundedExternalBinding> extra_bindings;
+};
+
+struct XnuStepExecutionReport {
+    bool          completed{false};
+    bool          hit_trapped_exception{false};
+    bool          hit_boundary_halt{false};
+    std::uint64_t entry_va{0};
+    std::uint64_t final_pc{0};
+    std::uint64_t steps_executed{0};
+    std::uint64_t x0{0};
+    std::uint64_t sp{0};
+    std::uint32_t daif{0};
+    bool          pstate_ssbs{false};
+    bool          pstate_pan{false};
+    std::uint32_t esr_el1{0};
+    std::string   halt_reason;
+    std::vector<std::uint64_t> pc_trace;
+};
+
+// Bounded genuine XNU continuation & scheduler-primitive runner linking
+// C282/C283 unmodified upstream Mach-O objects via MachOObjectIntegrator.
+class XnuContinuationSchedulerRunner {
+public:
+    static constexpr std::uint64_t kSentinelReturnVa = 0x007FF000ULL;
+
+    [[nodiscard]] static bool load_and_stage_default_xnu_set(
+        const XnuRunnerConfig& cfg,
+        MachOMultiObjectLinkResult& out_link,
+        ::Memory& out_mem,
+        std::string& out_error);
+
+    // Prepare a CPU core at EL1h with EnIA=1, EnIB=1, FPEN=0b11, PAN=pan_enabled.
+    static void configure_arm64e_cpu(::CPU& cpu,
+                                     const winios::cpu::PacKeyRing& keys,
+                                     std::uint64_t sp_el1,
+                                     bool pan_enabled = true,
+                                     std::uint8_t daif = 0xFu);
+
+    // Execute from entry_va up to sentinel_va (or max_steps / exception / boundary_vas).
+    [[nodiscard]] static XnuStepExecutionReport run_bounded(
+        ::CPU& cpu,
+        ::Memory& mem,
+        std::uint64_t entry_va,
+        std::uint64_t sentinel_va,
+        std::uint64_t max_steps,
+        const std::vector<std::uint64_t>& boundary_halt_vas = {});
+
+    // Helper: sign a pointer using Arm64ePointerAuth with optional addr_div blending.
+    [[nodiscard]] static std::uint64_t sign_xnu_pointer(
+        const winios::cpu::PacKeyRing& keys,
+        std::uint64_t target_va,
+        std::uint16_t diversifier,
+        std::uint64_t slot_va,
+        bool addr_div,
+        winios::cpu::PacKeyType key_type);
+};
+
+} // namespace winios::loader

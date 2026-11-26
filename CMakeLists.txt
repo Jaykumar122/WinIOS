@@ -101,6 +101,7 @@ add_library(winios_core STATIC
     src/memory/xnu_page_allocator.cpp
     src/loader/macho_dependency_graph.cpp
     src/loader/macho_object_integrator.cpp
+    src/loader/xnu_continuation_scheduler_runner.cpp
     src/loader/shared_library_mapper.cpp
     src/memory/memory.cpp
     src/memory/unified_memory.cpp
@@ -116,6 +117,7 @@ add_library(winios_core STATIC
     src/memory/kernel_heap_allocator.cpp
     src/memory/xnu_vm_map.cpp
     src/memory/xnu_zone_allocator.cpp
+    src/memory/xnu_typed_allocator.cpp
     src/memory/canonical_physical_memory_map.cpp
     src/memory/independent_stack_exception_auditor.cpp
     src/memory/user_address_space.cpp
@@ -8712,6 +8714,46 @@ target_include_directories(stage283_macho_reloc_and_closure_tests PRIVATE . incl
 target_link_libraries(stage283_macho_reloc_and_closure_tests PRIVATE winios_core)
 winios_set_warnings(stage283_macho_reloc_and_closure_tests)
 add_test(NAME stage283_macho_reloc_and_closure_tests COMMAND stage283_macho_reloc_and_closure_tests)
+
+add_executable(stage284_xnu_typed_allocator_and_ro_tests
+    tests/unit/stage284_xnu_typed_allocator_and_ro_tests.cpp
+)
+target_include_directories(stage284_xnu_typed_allocator_and_ro_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage284_xnu_typed_allocator_and_ro_tests PRIVATE winios_core)
+winios_set_warnings(stage284_xnu_typed_allocator_and_ro_tests)
+add_test(NAME stage284_xnu_typed_allocator_and_ro_tests COMMAND stage284_xnu_typed_allocator_and_ro_tests)
+
+add_executable(stage284_thread_task_closure_tests
+    tests/unit/stage284_thread_task_closure_tests.cpp
+)
+target_include_directories(stage284_thread_task_closure_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage284_thread_task_closure_tests PRIVATE winios_core)
+winios_set_warnings(stage284_thread_task_closure_tests)
+add_test(NAME stage284_thread_task_closure_tests COMMAND stage284_thread_task_closure_tests)
+
+add_executable(stage284_genuine_continuation_and_scheduler_tests
+    tests/unit/stage284_genuine_continuation_and_scheduler_tests.cpp
+)
+target_include_directories(stage284_genuine_continuation_and_scheduler_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage284_genuine_continuation_and_scheduler_tests PRIVATE winios_core)
+winios_set_warnings(stage284_genuine_continuation_and_scheduler_tests)
+add_test(NAME stage284_genuine_continuation_and_scheduler_tests COMMAND stage284_genuine_continuation_and_scheduler_tests)
+
+add_executable(stage284_arm64e_pac_exception_conformance_tests
+    tests/unit/stage284_arm64e_pac_exception_conformance_tests.cpp
+)
+target_include_directories(stage284_arm64e_pac_exception_conformance_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage284_arm64e_pac_exception_conformance_tests PRIVATE winios_core)
+winios_set_warnings(stage284_arm64e_pac_exception_conformance_tests)
+add_test(NAME stage284_arm64e_pac_exception_conformance_tests COMMAND stage284_arm64e_pac_exception_conformance_tests)
+
+add_executable(stage284_macho_linker_audit_tests
+    tests/unit/stage284_macho_linker_audit_tests.cpp
+)
+target_include_directories(stage284_macho_linker_audit_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage284_macho_linker_audit_tests PRIVATE winios_core)
+winios_set_warnings(stage284_macho_linker_audit_tests)
+add_test(NAME stage284_macho_linker_audit_tests COMMAND stage284_macho_linker_audit_tests)
 
 
 

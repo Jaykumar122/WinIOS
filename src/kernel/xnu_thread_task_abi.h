@@ -1,0 +1,93 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+namespace winios::kernel::xnu_abi {
+
+// Compiler-derived ABI offsets and structure sizes for Apple XNU xnu-10002.1.13
+// (ARM64_BOARD_CONFIG_T8101/T8103, arm64e, LP64) verified against:
+//   - RELEASE_ARM64_OUT/assym.s
+//   - RELEASE_ARM64_OUT/record_layouts.txt
+//   - Clang 22.1.8 -fdump-record-layouts & _Static_assert probe
+
+// struct thread (osfmk/kern/thread.h)
+inline constexpr std::size_t kSizeofThread              = 1328;
+inline constexpr std::size_t kThreadContinuation        = 216;
+inline constexpr std::size_t kThreadParameter           = 224;
+inline constexpr std::size_t kThreadKernelStack         = 232;
+inline constexpr std::size_t kThreadReservedStack       = 240;
+inline constexpr std::size_t kThreadMachine             = 248;
+inline constexpr std::size_t kSizeofMachineThread       = 232;
+inline constexpr std::size_t kThreadUpcb                = 272; // TH_UPCB (ptrauth 2,1,7825)
+inline constexpr std::size_t kThreadDebugData           = 320; // ACT_DEBUGDATA
+inline constexpr std::size_t kThreadCthreadSelf         = 328; // TH_CTH_SELF
+inline constexpr std::size_t kThreadArmMachineFlags     = 340; // TH_ARM_MACHINE_FLAGS
+inline constexpr std::size_t kThreadKstackptr           = 344; // TH_KSTACKPTR (ptrauth 2,1,27970 = 0x6D42)
+inline constexpr std::size_t kThreadCpuDatap            = 440; // ACT_CPUDATAP
+inline constexpr std::size_t kThreadPreemptionCount     = 448; // ACT_PREEMPT_CNT
+inline constexpr std::size_t kThreadRopPid              = 456; // TH_ROP_PID
+inline constexpr std::size_t kThreadJopPid              = 464; // TH_JOP_PID
+inline constexpr std::size_t kThreadState               = 480;
+inline constexpr std::size_t kThreadIotierOverride      = 524; // TH_IOTIER_OVERRIDE
+inline constexpr std::size_t kThreadRecover             = 944; // TH_RECOVER
+inline constexpr std::size_t kThreadTro                 = 984; // t_tro
+inline constexpr std::size_t kThreadMap                 = 992; // map
+inline constexpr std::size_t kThreadAst                 = 1020; // ast
+inline constexpr std::size_t kThreadMutex               = 1024; // mutex
+inline constexpr std::size_t kThreadId                  = 1176; // TH_THREAD_ID
+inline constexpr std::uint16_t kThreadKstackptrDisc     = 0x6D42u; // 27970
+inline constexpr std::uint16_t kThreadContinueDisc      = 0xD507u; // 54535 (THREAD_CONTINUE_T_DISC)
+inline constexpr std::uint16_t kVmMapPmapDisc           = 0x250Cu; // 9484
+
+// struct thread_ro (osfmk/kern/thread.h)
+inline constexpr std::size_t kSizeofThreadRo            = 96;
+inline constexpr std::size_t kThreadRoTask              = 32;
+
+// struct task (osfmk/kern/task.h)
+inline constexpr std::size_t kSizeofTask                = 1600;
+inline constexpr std::size_t kTaskLock                  = 0;
+inline constexpr std::size_t kTaskRefCount              = 16;
+inline constexpr std::size_t kTaskActive                = 20;
+inline constexpr std::size_t kTaskUniqueid              = 32;
+inline constexpr std::size_t kTaskMap                   = 40;
+inline constexpr std::size_t kTaskThreadCount           = 128;
+inline constexpr std::size_t kTaskActiveThreadCount     = 132;
+inline constexpr std::size_t kTaskRopPid                = 816;
+inline constexpr std::size_t kTaskJopPid                = 824;
+inline constexpr std::size_t kTaskBsdInfoRo             = 944;
+inline constexpr std::size_t kTaskFlags                 = 992;
+
+// struct processor (osfmk/kern/processor.h)
+inline constexpr std::size_t kSizeofProcessor           = 1472;
+inline constexpr std::size_t kProcessorState            = 0;
+inline constexpr std::size_t kProcessorActiveThread     = 16;
+inline constexpr std::size_t kProcessorIdleThread       = 24;
+inline constexpr std::size_t kProcessorStartupThread    = 32;
+inline constexpr std::size_t kProcessorSetPtr           = 40;
+inline constexpr std::size_t kProcessorCurrentPri       = 48;
+inline constexpr std::size_t kProcessorCpuId            = 84;
+inline constexpr std::size_t kProcessorRunq             = 512;
+
+// struct cpu_data (osfmk/arm/cpu_data_internal.h)
+inline constexpr std::size_t kSizeofCpuData             = 928; // cdSize
+inline constexpr std::size_t kCpuDataNumber             = 0;   // CPU_NUMBER_GS
+inline constexpr std::size_t kCpuDataIstackptr          = 16;  // CPU_ISTACKPTR
+inline constexpr std::size_t kCpuDataIntstackTop        = 24;  // CPU_INTSTACK_TOP
+inline constexpr std::size_t kCpuDataExcepstackTop      = 32;  // CPU_EXCEPSTACK_TOP
+inline constexpr std::size_t kCpuDataActiveThread       = 40;  // CPU_ACTIVE_THREAD
+inline constexpr std::size_t kCpuDataPendingAst         = 68;  // CPU_PENDING_AST
+inline constexpr std::size_t kCpuDataIntState           = 192; // CPU_INT_STATE
+inline constexpr std::size_t kCpuDataPhysId             = 440; // CPU_PHYS_ID
+inline constexpr std::size_t kCpuDataRopKey             = 496; // CPU_ROP_KEY
+inline constexpr std::size_t kCpuDataJopKey             = 504; // CPU_JOP_KEY
+inline constexpr std::size_t kCpuDataTpidrEl0           = 920; // CPU_TPIDR_EL0
+
+// Key AST / thread state bits
+inline constexpr std::uint32_t kAstUrgent               = 0x04u;
+inline constexpr std::uint32_t kThIdle                  = 0x80u;
+inline constexpr std::uint32_t kThWait                  = 0x01u;
+inline constexpr std::uint32_t kThSusp                  = 0x02u;
+inline constexpr std::uint32_t kThRun                   = 0x04u;
+
+} // namespace winios::kernel::xnu_abi

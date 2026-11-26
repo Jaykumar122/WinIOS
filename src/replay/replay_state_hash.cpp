@@ -108,6 +108,10 @@ void ReplayStateHash::hash_cpu(const CPU& cpu,
     append_u64(cpu.get_ttbr1_el1());
     append_u64(cpu.get_tcr_el1());
     append_u64(cpu.get_mair_el1());
+    append_u64(cpu.get_tpidr_el0());
+    append_u64(cpu.get_tpidr_el1());
+    append_u64(cpu.get_tpidrro_el0());
+    append_u64(cpu.get_pstate_pan() ? 1u : 0u);
     const auto& pmu = cpu.get_pmu();
     append_u64(pmu.read_pmcr());
     append_u64(pmu.read_pmcntenset());

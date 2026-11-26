@@ -2050,6 +2050,8 @@ constexpr std::uint16_t kSysregNZCV     = (1u<<14)|(3u<<11)|(4u<<7)|(2u<<3)|0u; 
 constexpr std::uint16_t kSysregDAIF     = (1u<<14)|(3u<<11)|(4u<<7)|(2u<<3)|1u; // 0x5A11
 // op0=3, op1=3, CRn=4, CRm=2, op2=6  -> SSBS       key = (1<<14)|(3<<11)|(4<<7)|(2<<3)|6
 constexpr std::uint16_t kSysregSSBS     = (1u<<14)|(3u<<11)|(4u<<7)|(2u<<3)|6u; // 0x5A16
+// op0=3, op1=0, CRn=4, CRm=2, op2=3  -> PAN        key = (1<<14)|(0<<11)|(4<<7)|(2<<3)|3
+constexpr std::uint16_t kSysregPAN      = (1u<<14)|(0u<<11)|(4u<<7)|(2u<<3)|3u; // 0x4213
 // op0=3, op1=0, CRn=4, CRm=2, op2=2  -> CurrentEL  key = (1<<14)|(0<<11)|(4<<7)|(2<<3)|2
 constexpr std::uint16_t kSysregCurrentEL= (1u<<14)|(0u<<11)|(4u<<7)|(2u<<3)|2u; // 0x4212
 // op0=3, op1=0, CRn=4, CRm=0, op2=0  -> SPSR_EL1   key = (1<<14)|(0<<11)|(4<<7)|(0<<3)|0
@@ -2440,11 +2442,12 @@ inline bool is_sysreg_instr(std::uint32_t instr) noexcept {
 inline std::uint32_t encode_spsr(std::uint8_t nzcv, std::uint8_t daif,
                                   std::uint64_t el, bool sp_sel,
                                   bool il = false, bool ss = false,
-                                  bool ssbs = false) noexcept {
+                                  bool ssbs = false, bool pan = false) noexcept {
     const std::uint32_t m = (el == 0)
         ? 0u
         : static_cast<std::uint32_t>(((el & 0x3u) << 2u) | (sp_sel ? 0x1u : 0x0u));
     return (static_cast<std::uint32_t>(nzcv & 0xFu) << 28u)
+         | (pan ? (1u << 22u) : 0u)
          | (ss ? (1u << 21u) : 0u)
          | (il ? (1u << 20u) : 0u)
          | (ssbs ? (1u << 12u) : 0u)
@@ -3971,6 +3974,14 @@ std::string decode_disassembly(std::uint32_t instruction) {
         if (rm == 31u) stream << "SP"; else stream << "X" << rm;
         return stream.str();
     }
+    if ((instruction & 0xFFDFF81Fu) == 0xD61F081Fu) {
+        const bool link = (instruction & (1u << 21)) != 0;
+        const bool key_b = (instruction & (1u << 10)) != 0;
+        const auto rn = (instruction >> 5u) & 0x1Fu;
+        std::ostringstream stream;
+        stream << (link ? (key_b ? "BLRABZ X" : "BLRAAZ X") : (key_b ? "BRABZ X" : "BRAAZ X")) << rn;
+        return stream.str();
+    }
     if ((instruction & 0xFFE0FC00u) == 0x9AC03000u) {
         const auto rd = instruction & 0x1Fu;
         const auto rn = (instruction >> 5u) & 0x1Fu;
@@ -4475,6 +4486,7 @@ void CPU::reset() {
     il_         = false;
     pstate_ss_  = false;
     pstate_ssbs_ = false;
+    pstate_pan_ = false;
     pac_        = winios::cpu::Arm64ePointerAuth{};
     exception_taken_in_step_ = false;
     // Phase 40: EL2 reset
@@ -4613,7 +4625,7 @@ void CPU::deliver_architectural_exception(const ArchitecturalException& exc) {
     const std::uint64_t source_pc = exc.faulting_pc ? exc.faulting_pc : program_counter_;
 
     pmu_.on_event(winios::ARMV8_EVENT_EXC_TAKEN, static_cast<unsigned>(current_el_));
-    const std::uint32_t spsr = encode_spsr(nzcv_, daif_, current_el_, sp_sel_, il_, pstate_ss_, pstate_ssbs_);
+    const std::uint32_t spsr = encode_spsr(nzcv_, daif_, current_el_, sp_sel_, il_, pstate_ss_, pstate_ssbs_, pstate_pan_);
     const std::uint32_t vector_offset = compute_vector_offset(prev_el, exc.target_el, prev_spsel, exc.type);
 
     if (exc.target_el == 3) {
@@ -4655,6 +4667,9 @@ void CPU::deliver_architectural_exception(const ArchitecturalException& exc) {
     il_ = false;
     pstate_ss_ = false;
     pstate_ssbs_ = (exc.target_el == 1) && (((mmu_.get_sctlr_el1() >> 44u) & 0x1u) != 0u);
+    if (exc.target_el == 1 && ((mmu_.get_sctlr_el1() >> 23u) & 0x1u) == 0u) {
+        pstate_pan_ = true;
+    }
 
     if (exc.is_asynchronous()) {
         winios::sndl::hook_interrupt_delivery(
@@ -5690,7 +5705,8 @@ void CPU::step(Memory& guest_memory) {
         ((instruction & kConditionalBranchMask) == kCompareBranch) ||
         ((instruction & kConditionalBranchMask) == kTestBranch) ||
         ((instruction & 0xFFFFFBFFu) == 0xD65F0BFFu) || // RETAA / RETAB
-        ((instruction & 0xFF9FF800u) == 0xD71F0800u);   // BRAA / BRAB / BLRAA / BLRAB
+        ((instruction & 0xFF9FF800u) == 0xD71F0800u) || // BRAA / BRAB / BLRAA / BLRAB
+        ((instruction & 0xFFDFF81Fu) == 0xD61F081Fu);   // BRAAZ / BRABZ / BLRAAZ / BLRABZ
     // Phase 36: PSTATE.IL (set by an architecturally illegal ERET) turns the
     // next fetch into an Illegal Execution State exception. Instruction abort
     // and PC-alignment faults have priority, exactly as in the reference.
@@ -7595,14 +7611,15 @@ void CPU::step(Memory& guest_memory) {
         emit_trace(true, true, target);
         return;
     }
-    // ARM64e Pointer Authentication Branches: BRAA / BRAB / BLRAA / BLRAB
-    if ((instruction & 0xFF9FF800u) == 0xD71F0800u) {
+    // ARM64e Pointer Authentication Branches: BRAA / BRAB / BLRAA / BLRAB / BRAAZ / BRABZ / BLRAAZ / BLRABZ
+    if ((instruction & 0xFF9FF800u) == 0xD71F0800u || (instruction & 0xFFDFF81Fu) == 0xD61F081Fu) {
+        const bool is_zero_mod = ((instruction & 0xFFDFF81Fu) == 0xD61F081Fu);
         const bool is_link = (instruction & (1u << 21)) != 0;
         const bool is_key_b = (instruction & (1u << 10)) != 0;
         const std::uint32_t rn = (instruction >> 5u) & 0x1Fu;
         const std::uint32_t rm = instruction & 0x1Fu;
         const std::uint64_t ptr = (rn == 31u) ? 0ULL : read_register(rn);
-        const std::uint64_t mod = (rm == 31u) ? get_stack_pointer() : read_register(rm);
+        const std::uint64_t mod = is_zero_mod ? 0ULL : ((rm == 31u) ? get_stack_pointer() : read_register(rm));
         std::uint64_t target = 0;
         bool ok = false;
         if (is_link) {
@@ -8172,6 +8189,7 @@ void CPU::step(Memory& guest_memory) {
                 il_         = true;
                 pstate_ss_  = ((spsr >> 21u) & 0x1u) != 0u;
                 pstate_ssbs_ = ((spsr >> 12u) & 0x1u) != 0u;
+                pstate_pan_ = ((spsr >> 22u) & 0x1u) != 0u;
                 program_counter_ = new_pc;
                 emit_trace(false, false, 0, true, new_pc, spsr, static_cast<unsigned>(current_el_));
                 if (!is_halted_.load(std::memory_order_acquire)) {
@@ -8189,6 +8207,7 @@ void CPU::step(Memory& guest_memory) {
         il_         = ((spsr >> 20u) & 0x1u) != 0u;
         pstate_ss_  = ((spsr >> 21u) & 0x1u) != 0u;
         pstate_ssbs_ = ((spsr >> 12u) & 0x1u) != 0u;
+        pstate_pan_ = ((spsr >> 22u) & 0x1u) != 0u;
         pmu_.on_event(winios::ARMV8_EVENT_EXC_RETURN, static_cast<unsigned>(current_el_));
         clear_exclusive_monitor();
         if (smp_cluster_) {
@@ -8315,6 +8334,10 @@ void CPU::step(Memory& guest_memory) {
         if (is_ssbs_imm) {
             pstate_ssbs_ = (crm != 0u);
             handled = true;
+        } else if (op1 == 0u && op2 == 4u) {
+            // MSR PAN, #imm1: set or clear PSTATE.PAN bit (bit 22).
+            pstate_pan_ = (crm & 0x1u) != 0u;
+            handled = true;
         } else if (op1 == 0u && op2 == 5u) {
             // MSR SPSel, #imm1: set or clear SPSel bit.
             // Only architectural in EL1+ (trap at EL0 is optional; we allow it).
@@ -8384,7 +8407,7 @@ void CPU::step(Memory& guest_memory) {
                         else if (virt_irq) intid = 27u;
                         else if (phys_irq) intid = 30u;
                     }
-                    if (irq && !(daif_ & 0x2u)) {
+                    if (irq && !(daif_ & (is_fiq ? 0x1u : 0x2u))) {
                         program_counter_ = checked_add_address(
                             instruction_address, 4u, "Instruction PC increment");
                         raise_asynchronous_exception(is_fiq, intid, is_virtual, priority);
@@ -8419,7 +8442,7 @@ void CPU::step(Memory& guest_memory) {
                         else if (virt_irq) intid = 27u;
                         else if (phys_irq) intid = 30u;
                     }
-                    if (irq && !(daif_ & 0x2u)) {
+                    if (irq && !(daif_ & (is_fiq ? 0x1u : 0x2u))) {
                         program_counter_ = checked_add_address(
                             instruction_address, 4u, "Instruction PC increment");
                         raise_asynchronous_exception(is_fiq, intid, is_virtual, priority);
@@ -8970,6 +8993,9 @@ void CPU::step(Memory& guest_memory) {
             case kSysregSSBS:
                 value = pstate_ssbs_ ? (1ULL << 12u) : 0ULL;
                 break;
+            case kSysregPAN:
+                value = pstate_pan_ ? (1ULL << 22u) : 0ULL;
+                break;
             case kSysregCurrentEL:
                 // CurrentEL[3:2] = EL, rest = 0.
                 value = (current_el_ & 0x3u) << 2u;
@@ -9440,6 +9466,9 @@ void CPU::step(Memory& guest_memory) {
                 break;
             case kSysregSSBS:
                 pstate_ssbs_ = ((val >> 12u) & 0x1u) != 0u;
+                break;
+            case kSysregPAN:
+                pstate_pan_ = ((val >> 22u) & 0x1u) != 0u;
                 break;
             case kSysregSPSR_EL1:
                 spsr_el1_ = static_cast<std::uint32_t>(val & 0xFFFFFFFFu);

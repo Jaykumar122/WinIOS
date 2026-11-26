@@ -161,12 +161,28 @@ std::vector<std::uint8_t> serialize_cpu_state_v2(const CPU& cpu) {
     return buffer;
 }
 
+std::vector<std::uint8_t> serialize_cpu_state_v3(const CPU& cpu) {
+    constexpr std::uint32_t kCpuStateTpdMagic = 0x54504433u; // "TPD3"
+    auto buffer = serialize_cpu_state_v2(cpu);
+    const std::size_t base = buffer.size(); // 1224
+    buffer.resize(base + 36u, 0u);          // 1260
+    trace::encode_u32_le(buffer.data() + base + 0u, kCpuStateTpdMagic);
+    trace::encode_u64_le(buffer.data() + base + 4u, cpu.get_tpidr_el0());
+    trace::encode_u64_le(buffer.data() + base + 12u, cpu.get_tpidr_el1());
+    trace::encode_u64_le(buffer.data() + base + 20u, cpu.get_tpidrro_el0());
+    trace::encode_u64_le(buffer.data() + base + 28u, cpu.get_pstate_pan() ? 1ULL : 0ULL);
+    return buffer;
+}
+
 SnapshotResult deserialize_cpu_state(const std::uint8_t* src, std::size_t size, CPU& cpu) {
     constexpr std::size_t kCpuStatePayloadSize = 1128;
     constexpr std::size_t kCpuStateV2PayloadSize = 1224;
+    constexpr std::size_t kCpuStateV3PayloadSize = 1260;
     constexpr std::uint32_t kCpuStatePacMagic = 0x50414332u;
+    constexpr std::uint32_t kCpuStateTpdMagic = 0x54504433u;
     if (!src || size < kCpuStatePayloadSize || (size > 1128 && size < 1136) ||
-        (size > 1136 && size < kCpuStateV2PayloadSize)) {
+        (size > 1136 && size < kCpuStateV2PayloadSize) ||
+        (size > kCpuStateV2PayloadSize && size < kCpuStateV3PayloadSize)) {
         return SnapshotResult::fail(SnapshotErrorCode::TruncatedFile, "CPU state buffer truncated");
     }
 
@@ -178,6 +194,20 @@ SnapshotResult deserialize_cpu_state(const std::uint8_t* src, std::size_t size, 
         if (!decoded_pac.deserialize(src + 1140u, 84u)) {
             return SnapshotResult::fail(SnapshotErrorCode::InvalidStateData, "Invalid CPU v2 PAC state payload");
         }
+    }
+
+    std::uint64_t decoded_tpidr_el0 = 0;
+    std::uint64_t decoded_tpidr_el1 = 0;
+    std::uint64_t decoded_tpidrro_el0 = 0;
+    bool decoded_pstate_pan = false;
+    if (size >= kCpuStateV3PayloadSize) {
+        if (trace::decode_u32_le(src + kCpuStateV2PayloadSize) != kCpuStateTpdMagic) {
+            return SnapshotResult::fail(SnapshotErrorCode::InvalidMagic, "Invalid CPU v3 TPD3 trailer magic");
+        }
+        decoded_tpidr_el0 = trace::decode_u64_le(src + kCpuStateV2PayloadSize + 4u);
+        decoded_tpidr_el1 = trace::decode_u64_le(src + kCpuStateV2PayloadSize + 12u);
+        decoded_tpidrro_el0 = trace::decode_u64_le(src + kCpuStateV2PayloadSize + 20u);
+        decoded_pstate_pan = (trace::decode_u64_le(src + kCpuStateV2PayloadSize + 28u) != 0ULL);
     }
 
     // 1. Core ID & PC
@@ -289,6 +319,12 @@ SnapshotResult deserialize_cpu_state(const std::uint8_t* src, std::size_t size, 
         cpu.get_pac() = decoded_pac;
     } else {
         cpu.get_pac().clear_fault();
+    }
+    if (size >= kCpuStateV3PayloadSize) {
+        cpu.set_tpidr_el0(decoded_tpidr_el0);
+        cpu.set_tpidr_el1(decoded_tpidr_el1);
+        cpu.set_tpidrro_el0(decoded_tpidrro_el0);
+        cpu.set_pstate_pan(decoded_pstate_pan);
     }
 
     return SnapshotResult::ok();

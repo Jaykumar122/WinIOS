@@ -525,14 +525,14 @@ int test_synthetic_macho_reloc_types_and_linker_rules() {
     // +0x78 (8B): UNSIGNED r_extern=1 (segment$end$__DATA)
     append_bytes_vec(sec_rw.data, qword_bytes_le(8ULL));                                       // +0x00
     append_bytes_vec(sec_rw.data, qword_bytes_le(0x123ULL));                                   // +0x08
-    append_bytes_vec(sec_rw.data, qword_bytes_le(4ULL));                                       // +0x10
+    append_bytes_vec(sec_rw.data, qword_bytes_le(20ULL));                                      // +0x10 (sec_ro.addr=16 + 4)
     append_bytes_vec(sec_rw.data, qword_bytes_le(8ULL));                                       // +0x18
     sec_rw.data.insert(sec_rw.data.end(), {0, 0, 0, 0, 0, 0, 0, 0});                           // +0x20 (8B pad)
     append_bytes_vec(sec_rw.data, qword_bytes_le(pack_auth_ptr_slot(0u, false, 0x1111u, 0)));  // +0x28
     append_bytes_vec(sec_rw.data, qword_bytes_le(pack_auth_ptr_slot(1u, true,  0x2222u, 4)));  // +0x30
     append_bytes_vec(sec_rw.data, qword_bytes_le(pack_auth_ptr_slot(2u, false, 0x3333u, 16))); // +0x38
     append_bytes_vec(sec_rw.data, qword_bytes_le(pack_auth_ptr_slot(3u, true,  0x4444u, -4))); // +0x40
-    append_bytes_vec(sec_rw.data, qword_bytes_le(pack_auth_ptr_slot(2u, true,  0x5555u, 8)));  // +0x48
+    append_bytes_vec(sec_rw.data, qword_bytes_le(pack_auth_ptr_slot(2u, true,  0x5555u, 24))); // +0x48 (sec_ro.addr=16 + 8)
     append_bytes_vec(sec_rw.data, qword_bytes_le(0ULL));                                       // +0x50
     append_bytes_vec(sec_rw.data, qword_bytes_le(0ULL));                                       // +0x58
     append_bytes_vec(sec_rw.data, qword_bytes_le(0ULL));                                       // +0x60

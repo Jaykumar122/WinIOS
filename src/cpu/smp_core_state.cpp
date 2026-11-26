@@ -222,21 +222,25 @@ void SmpCoreState::apply_to_cpu(CPU& cpu) const {
     switch (lifecycle) {
     case CoreLifecycleState::Halted:
         cpu.set_halted(true);
+        cpu.set_stopped(false);
         cpu.set_waiting_for_interrupt(false);
         cpu.set_waiting_for_event(false);
         break;
     case CoreLifecycleState::Runnable:
         cpu.set_halted(false);
+        cpu.set_stopped(false);
         cpu.set_waiting_for_interrupt(false);
         cpu.set_waiting_for_event(false);
         break;
     case CoreLifecycleState::WaitingForInterrupt:
         cpu.set_halted(false);
+        cpu.set_stopped(false);
         cpu.set_waiting_for_interrupt(true);
         cpu.set_waiting_for_event(false);
         break;
     case CoreLifecycleState::WaitingForEvent:
         cpu.set_halted(false);
+        cpu.set_stopped(false);
         cpu.set_waiting_for_interrupt(false);
         cpu.set_waiting_for_event(true);
         break;
