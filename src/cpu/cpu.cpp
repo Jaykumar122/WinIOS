@@ -1384,6 +1384,33 @@ bool disassemble_exclusive_or_atomic(std::uint32_t instruction,
         }
         return false;
     }
+    if ((instruction & 0x3F200C00u) == 0x19000000u) {
+        const std::uint32_t rcpc_size = (instruction >> 30u) & 0x3u;
+        const std::uint32_t opc = (instruction >> 22u) & 0x3u;
+        const std::int32_t imm9 = static_cast<std::int32_t>((instruction >> 12u) & 0x1FFu) << 23 >> 23;
+        const std::uint32_t base = (instruction >> 5u) & 0x1Fu;
+        const std::uint32_t target = instruction & 0x1Fu;
+        if ((opc == 2u && rcpc_size == 3u) || (opc == 3u && rcpc_size >= 2u)) {
+            return false;
+        }
+        std::string mnemonic = (opc == 0u) ? "STLUR" : "LDAPUR";
+        if (opc >= 2u) {
+            mnemonic += (rcpc_size == 0u) ? "SB" : (rcpc_size == 1u ? "SH" : "SW");
+        } else if (rcpc_size == 0u) {
+            mnemonic += "B";
+        } else if (rcpc_size == 1u) {
+            mnemonic += "H";
+        }
+        const bool is_64 = (opc == 2u) || (opc <= 1u && rcpc_size == 3u);
+        std::ostringstream stream;
+        stream << mnemonic << ' ' << register_name(target, is_64) << ", [" << stack_register_name(base);
+        if (imm9 != 0) {
+            stream << ", #" << imm9;
+        }
+        stream << ']';
+        text = stream.str();
+        return true;
+    }
     if ((instruction & kLseCasMask) == kLseCasPattern) {
         const std::uint32_t source = (instruction >> 16u) & 0x1Fu;
         const std::uint32_t base = (instruction >> 5u) & 0x1Fu;
@@ -6921,6 +6948,52 @@ void CPU::step(Memory& guest_memory) {
             return;
         }
         throw std::runtime_error("Unsupported AArch64 instruction encoding");
+    }
+    if ((instruction & 0x3F200C00u) == 0x19000000u) {
+        const std::uint32_t rcpc_size = (instruction >> 30u) & 0x3u;
+        const std::uint32_t opc = (instruction >> 22u) & 0x3u;
+        const std::int32_t imm9 = static_cast<std::int32_t>((instruction >> 12u) & 0x1FFu) << 23 >> 23;
+        const std::uint32_t base = (instruction >> 5u) & 0x1Fu;
+        const std::uint32_t target = instruction & 0x1Fu;
+        if ((opc == 2u && rcpc_size == 3u) || (opc == 3u && rcpc_size >= 2u)) {
+            throw std::runtime_error("Unsupported AArch64 instruction encoding");
+        }
+        const bool is_load = (opc != 0u);
+        const std::size_t width = access_width_bytes(rcpc_size);
+        const std::uint64_t base_val = read_stack_pointer_operand(*this, base);
+        const std::uint64_t address = checked_add_address(base_val, static_cast<std::int64_t>(imm9), "STLUR/LDAPUR address");
+        const std::size_t memory_address = pc_as_memory_offset(address);
+        memory.check_access(address, static_cast<unsigned>(width),
+                            is_load ? AccessType::Read : AccessType::Write,
+                            architectural_exceptions_);
+        if (!architectural_exceptions_) {
+            require_memory_range(memory, memory_address, width);
+        }
+        auto store_guard = lock_store_serialization();
+        if (is_load) {
+            std::uint64_t value = read_access_value(memory, memory_address, rcpc_size);
+            if (opc >= 2u) {
+                const unsigned bits = static_cast<unsigned>(width * 8u);
+                const std::uint64_t sign_bit = 1ULL << (bits - 1u);
+                if ((value & sign_bit) != 0ULL) {
+                    value |= ~((1ULL << bits) - 1ULL);
+                }
+                if (opc == 3u) {
+                    value &= 0xFFFFFFFFULL;
+                }
+            }
+            std::atomic_thread_fence(std::memory_order_acquire);
+            write_zero_register_result(*this, target, value);
+        } else {
+            const std::uint64_t value =
+                read_zero_register_operand(*this, target) & access_value_mask(rcpc_size);
+            std::atomic_thread_fence(std::memory_order_release);
+            write_access_value(memory, memory_address, rcpc_size, value);
+            note_normal_store(address, width);
+        }
+        program_counter_ = checked_add_address(instruction_address, 4u, "Instruction PC increment");
+        emit_trace();
+        return;
     }
     if ((instruction & kLseCasMask) == kLseCasPattern) {
         const std::uint32_t expected = (instruction >> 16u) & 0x1Fu;

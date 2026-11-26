@@ -13,6 +13,8 @@ namespace winios::kernel::xnu_abi {
 
 // struct thread (osfmk/kern/thread.h)
 inline constexpr std::size_t kSizeofThread              = 1328;
+inline constexpr std::size_t kThreadWaitq               = 40;
+inline constexpr std::size_t kThreadWaitResult          = 208;
 inline constexpr std::size_t kThreadContinuation        = 216;
 inline constexpr std::size_t kThreadParameter           = 224;
 inline constexpr std::size_t kThreadKernelStack         = 232;
@@ -29,10 +31,19 @@ inline constexpr std::size_t kThreadPreemptionCount     = 448; // ACT_PREEMPT_CN
 inline constexpr std::size_t kThreadRopPid              = 456; // TH_ROP_PID
 inline constexpr std::size_t kThreadJopPid              = 464; // TH_JOP_PID
 inline constexpr std::size_t kThreadState               = 480;
+inline constexpr std::size_t kThreadSchedFlags          = 504;
+inline constexpr std::size_t kThreadSuspendCount        = 522; // int16_t
 inline constexpr std::size_t kThreadIotierOverride      = 524; // TH_IOTIER_OVERRIDE
+inline constexpr std::size_t kThreadUserStopCount       = 920; // int32_t
 inline constexpr std::size_t kThreadRecover             = 944; // TH_RECOVER
 inline constexpr std::size_t kThreadTro                 = 984; // t_tro
 inline constexpr std::size_t kThreadMap                 = 992; // map
+inline constexpr std::size_t kThreadWaitTimerActive     = 1016; // uint16_t
+inline constexpr std::size_t kThreadLifecycleFlagsByte  = 1019; // bitfields: active(0), ipc_active(1), started(2), suspend_parked(6)
+inline constexpr std::uint8_t kThreadActiveBit          = 0x01u;
+inline constexpr std::uint8_t kThreadIpcActiveBit       = 0x02u;
+inline constexpr std::uint8_t kThreadStartedBit         = 0x04u;
+inline constexpr std::uint8_t kThreadSuspendParkedBit   = 0x40u;
 inline constexpr std::size_t kThreadAst                 = 1020; // ast
 inline constexpr std::size_t kThreadMutex               = 1024; // mutex
 inline constexpr std::size_t kThreadId                  = 1176; // TH_THREAD_ID
@@ -42,7 +53,9 @@ inline constexpr std::uint16_t kVmMapPmapDisc           = 0x250Cu; // 9484
 
 // struct thread_ro (osfmk/kern/thread.h)
 inline constexpr std::size_t kSizeofThreadRo            = 96;
+inline constexpr std::size_t kThreadRoOwner             = 0;
 inline constexpr std::size_t kThreadRoTask              = 32;
+inline constexpr std::size_t kThreadRoSelfPort          = 48;
 
 // struct task (osfmk/kern/task.h)
 inline constexpr std::size_t kSizeofTask                = 1600;
@@ -67,6 +80,7 @@ inline constexpr std::size_t kProcessorStartupThread    = 32;
 inline constexpr std::size_t kProcessorSetPtr           = 40;
 inline constexpr std::size_t kProcessorCurrentPri       = 48;
 inline constexpr std::size_t kProcessorCpuId            = 84;
+inline constexpr std::size_t kProcessorFirstTimeslice   = 120;
 inline constexpr std::size_t kProcessorRunq             = 512;
 
 // struct cpu_data (osfmk/arm/cpu_data_internal.h)
@@ -83,11 +97,19 @@ inline constexpr std::size_t kCpuDataRopKey             = 496; // CPU_ROP_KEY
 inline constexpr std::size_t kCpuDataJopKey             = 504; // CPU_JOP_KEY
 inline constexpr std::size_t kCpuDataTpidrEl0           = 920; // CPU_TPIDR_EL0
 
-// Key AST / thread state bits
+// Key AST / thread state / sched_flags / kern_return bits
 inline constexpr std::uint32_t kAstUrgent               = 0x04u;
-inline constexpr std::uint32_t kThIdle                  = 0x80u;
+inline constexpr std::uint32_t kAstApc                  = 0x20u;
 inline constexpr std::uint32_t kThWait                  = 0x01u;
 inline constexpr std::uint32_t kThSusp                  = 0x02u;
 inline constexpr std::uint32_t kThRun                   = 0x04u;
+inline constexpr std::uint32_t kThUnint                 = 0x08u;
+inline constexpr std::uint32_t kThIdle                  = 0x80u;
+inline constexpr std::uint32_t kThSflagAbort            = 0x0010u;
+inline constexpr std::uint32_t kThSflagAbortSafely      = 0x0020u;
+inline constexpr std::uint32_t kThSflagDepress          = 0x0040u;
+inline constexpr std::uint32_t kKernSuccess             = 0u;
+inline constexpr std::uint32_t kKernInvalidArgument     = 4u;
+inline constexpr std::uint32_t kKernFailure             = 5u;
 
 } // namespace winios::kernel::xnu_abi

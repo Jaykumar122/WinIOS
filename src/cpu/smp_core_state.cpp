@@ -55,6 +55,7 @@ void SmpCoreState::reset(std::size_t id, CoreLifecycleState initial_state) noexc
     il = false;
     pstate_ss = false;
     pstate_ssbs = false;
+    pstate_pan = false;
 
     for (std::size_t i = 0; i < CPU::kVectorRegisterCount; ++i) {
         v[i] = CPU::VectorRegister{};
@@ -138,6 +139,7 @@ void SmpCoreState::capture_from_cpu(const CPU& cpu) {
     il = cpu.get_il();
     pstate_ss = cpu.get_pstate_ss();
     pstate_ssbs = cpu.get_pstate_ssbs();
+    pstate_pan = cpu.get_pstate_pan();
 
     for (std::size_t i = 0; i < CPU::kVectorRegisterCount; ++i) {
         v[i] = cpu.read_vector_register(i);
@@ -265,6 +267,7 @@ void SmpCoreState::apply_to_cpu(CPU& cpu) const {
     cpu.set_il(il);
     cpu.set_pstate_ss(pstate_ss);
     cpu.set_pstate_ssbs(pstate_ssbs);
+    cpu.set_pstate_pan(pstate_pan);
 
     for (std::size_t i = 0; i < CPU::kVectorRegisterCount; ++i) {
         cpu.write_vector_register(i, v[i]);
@@ -374,7 +377,8 @@ std::uint64_t SmpCoreState::compute_canonical_hash() const noexcept {
                                  ((static_cast<std::uint64_t>(sp_sel ? 1 : 0)) << 10u) |
                                  ((static_cast<std::uint64_t>(il ? 1 : 0)) << 11u) |
                                  ((static_cast<std::uint64_t>(pstate_ss ? 1 : 0)) << 12u) |
-                                 ((static_cast<std::uint64_t>(pstate_ssbs ? 1 : 0)) << 13u);
+                                 ((static_cast<std::uint64_t>(pstate_ssbs ? 1 : 0)) << 13u) |
+                                 ((static_cast<std::uint64_t>(pstate_pan ? 1 : 0)) << 14u);
     h = fnv1a_u64(h, pstate);
 
     // SIMD / FP registers
@@ -474,7 +478,8 @@ bool SmpCoreState::operator==(const SmpCoreState& o) const noexcept {
     if (pc != o.pc || sp_el0 != o.sp_el0 || sp_el1 != o.sp_el1 ||
         sp_el2 != o.sp_el2 || sp_el3 != o.sp_el3 ||
         nzcv != o.nzcv || daif != o.daif || current_el != o.current_el ||
-        sp_sel != o.sp_sel || il != o.il || pstate_ss != o.pstate_ss || pstate_ssbs != o.pstate_ssbs) {
+        sp_sel != o.sp_sel || il != o.il || pstate_ss != o.pstate_ss || pstate_ssbs != o.pstate_ssbs ||
+        pstate_pan != o.pstate_pan) {
         return false;
     }
     for (std::size_t i = 0; i < CPU::kVectorRegisterCount; ++i) {

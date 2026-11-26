@@ -93,7 +93,9 @@ void test_typed_views_and_segregation() {
     check(alloc.register_fixed_view(d_b, kKtDefault | kKtChanged | kKtChanged2, vb).is_ok(), "Register view B");
     check(alloc.register_fixed_view(d_c, kKtDefault | kKtChanged | kKtChanged2, vc).is_ok(), "Register view C");
 
-    check((va.flags & kKtProcessed) != 0u && va.assigned_heap == KallocHeapId::Default, "View A default heap");
+    check(kKtNoshared == 0x2000u && kKtSlid == 0x4000u && kKtProcessed == 0x8000u,
+          "XNU kalloc.h:278-280 flags aligned (KT_NOSHARED=0x2000, KT_SLID=0x4000, KT_PROCESSED=0x8000)");
+    check((va.flags & kKtProcessed) == 0x8000u && va.assigned_heap == KallocHeapId::Default, "View A default heap");
     check((vc.flags & kKtDataOnly) != 0u && vc.assigned_heap == KallocHeapId::DataBuffers, "View C redirected to KHEAP_DATA_BUFFERS");
     check(va.sig_eq_class != vb.sig_eq_class, "Distinct signatures assigned distinct z_sig_eq classes");
 
@@ -190,26 +192,49 @@ void test_zalloc_ro_mut_enforcement() {
 }
 
 void test_honest_clang_builtin_probe() {
-    // Verify honestly that stock Zig/Clang 22.1.8 lacks AppleClang __builtin_xnu_type_* and xnu_usage_semantics.
-    const fs::path tmp = fs::temp_directory_path() / "winios_c284_builtin_probe.c";
+    // Verify honestly that stock Zig/Clang 22.1.8 lacks AppleClang __builtin_xnu_type_* and xnu_usage_semantics
+    // without faking macros.
+    const fs::path tmp_pos = fs::temp_directory_path() / "winios_c285_builtin_probe_pos.c";
+    const fs::path obj_pos = fs::temp_directory_path() / "winios_c285_builtin_probe_pos.o";
     {
-        std::ofstream ofs(tmp);
+        std::ofstream ofs(tmp_pos);
         ofs << "#if __has_builtin(__builtin_xnu_type_summary) || "
                "__has_builtin(__builtin_xnu_type_signature) || "
                "__has_builtin(__builtin_xnu_types_compatible) || "
                "__has_attribute(xnu_usage_semantics)\n"
                "#error unexpected_appleclang_builtin\n"
                "#endif\n"
+               "#if !__has_builtin(__builtin_offsetof)\n"
+               "#error missing_standard_builtin\n"
+               "#endif\n"
                "int probe_ok(void) { return 0; }\n";
     }
-    const fs::path obj = fs::temp_directory_path() / "winios_c284_builtin_probe.o";
-    const std::string cmd = "zig cc -c -target aarch64-macos -arch arm64e \"" +
-                            tmp.string() + "\" -o \"" + obj.string() + "\"";
-    const int rc = std::system(cmd.c_str());
+    const std::string cmd_pos = "zig cc -c -target aarch64-macos -arch arm64e \"" +
+                                tmp_pos.string() + "\" -o \"" + obj_pos.string() + "\"";
+    const int rc_pos = std::system(cmd_pos.c_str());
+
+    // Negative probe: using __builtin_xnu_type_summary directly must fail without macro faking.
+    const fs::path tmp_neg = fs::temp_directory_path() / "winios_c285_builtin_probe_neg.c";
+    const fs::path obj_neg = fs::temp_directory_path() / "winios_c285_builtin_probe_neg.o";
+    {
+        std::ofstream ofs(tmp_neg);
+        ofs << "#ifdef __builtin_xnu_type_summary\n"
+               "#error fake_macro_detected\n"
+               "#endif\n"
+               "struct probe_s { void *p; };\n"
+               "unsigned probe_fail(void) { return __builtin_xnu_type_summary(struct probe_s); }\n";
+    }
+    const std::string cmd_neg = "zig cc -c -target aarch64-macos -arch arm64e \"" +
+                                tmp_neg.string() + "\" -o \"" + obj_neg.string() + "\" 2>nul";
+    const int rc_neg = std::system(cmd_neg.c_str());
+
     std::error_code ec;
-    fs::remove(tmp, ec);
-    fs::remove(obj, ec);
-    check(rc == 0, "Stock Zig/Clang 22.1.8 honestly lacks __builtin_xnu_type_* & xnu_usage_semantics");
+    fs::remove(tmp_pos, ec);
+    fs::remove(obj_pos, ec);
+    fs::remove(tmp_neg, ec);
+    fs::remove(obj_neg, ec);
+    check(rc_pos == 0, "Positive probe: stock Zig/Clang 22.1.8 reports 0 for __builtin_xnu_type_* & xnu_usage_semantics");
+    check(rc_neg != 0, "Negative probe: __builtin_xnu_type_summary fails honestly without faking macros");
 }
 
 } // namespace

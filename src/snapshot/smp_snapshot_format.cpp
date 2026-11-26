@@ -121,7 +121,7 @@ std::vector<std::uint8_t> serialize_core_architectural_state(const SmpCoreState&
     p[4] = state.pstate_ss ? 1u : 0u;
     p[5] = static_cast<std::uint8_t>(state.current_el);
     p[6] = state.pstate_ssbs ? 1u : 0u;
-    p[7] = 0;
+    p[7] = state.pstate_pan ? 1u : 0u;
     p += 8;
 
     for (std::size_t i = 0; i < 32; ++i) {
@@ -270,6 +270,7 @@ SnapshotResult deserialize_core_architectural_state(const std::uint8_t* src, std
     out_state.pstate_ss = (p[4] != 0);
     out_state.current_el = p[5];
     out_state.pstate_ssbs = (p[6] != 0);
+    out_state.pstate_pan = (p[7] != 0);
     p += 8;
 
     for (std::size_t i = 0; i < 32; ++i) {

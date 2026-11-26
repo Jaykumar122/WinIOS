@@ -22,9 +22,10 @@ constexpr std::uint32_t kLcSegment64       = 0x19u;
 constexpr std::uint64_t kLcReqDylink       = 0x80000000ULL;
 constexpr std::uint32_t kLcMain            = 0x80000028u;
 
-constexpr std::uint32_t kSectionTypeMask   = 0x000000FFu;
-constexpr std::uint32_t kSectionZerofill   = 0x1u;
-constexpr std::uint32_t kSectionGbZerofill = 0xCu;
+constexpr std::uint32_t kSectionTypeMask            = 0x000000FFu;
+constexpr std::uint32_t kSectionZerofill            = 0x1u;
+constexpr std::uint32_t kSectionGbZerofill          = 0xCu;
+constexpr std::uint32_t kSectionThreadLocalZerofill = 0x12u;
 constexpr std::uint32_t kSecAttrDebug      = 0x02000000u;
 constexpr std::uint32_t kSecAttrPureInsn   = 0x80000000u;
 constexpr std::uint32_t kSecAttrSomeInsn   = 0x00000400u;
@@ -222,6 +223,11 @@ bool validate_binding_list(const std::vector<BoundedExternalBinding>& bindings,
             b.classification == SymbolProvenanceClassification::UnsupportedSymbol) {
             out_status = ObjectIntegrationStatus::UnresolvedExternal;
             out_error = "External binding cannot specify UnresolvedExternal/UnsupportedSymbol: " + b.symbol_name;
+            return false;
+        }
+        if (b.prebound_va != 0u && !b.stub_instructions.empty()) {
+            out_status = ObjectIntegrationStatus::MalformedSymbolTable;
+            out_error = "External binding cannot specify both prebound_va and stub_instructions: " + b.symbol_name;
             return false;
         }
         if (b.classification == SymbolProvenanceClassification::GenuineUpstream &&
@@ -675,10 +681,13 @@ MachOObjectParseResult MachOObjectIntegrator::parse_object(const std::vector<std
                                  sec.segname == "__DWARF" ||
                                  (sec.segname == "__LD" && sec.sectname == "__compact_unwind");
                 const std::uint32_t sec_type = raw_sec.flags & kSectionTypeMask;
-                sec.is_zerofill = (sec_type == kSectionZerofill || sec_type == kSectionGbZerofill);
+                sec.is_zerofill = (sec_type == kSectionZerofill ||
+                                   sec_type == kSectionGbZerofill ||
+                                   sec_type == kSectionThreadLocalZerofill);
                 sec.is_executable = !sec.is_debug &&
                     ((raw_sec.flags & (kSecAttrPureInsn | kSecAttrSomeInsn)) != 0u ||
-                     (sec.segname == "__TEXT" && sec.sectname == "__text"));
+                     (sec.segname == "__TEXT" && sec.sectname == "__text") ||
+                     sec.segname == "__TEXT_EXEC");
 
                 if (!sec.is_zerofill && sec.size > 0u) {
                     std::uint64_t sec_end = 0;
@@ -1132,6 +1141,19 @@ MachOIntegrationResult MachOObjectIntegrator::link_object(
         out.provenance_regions.push_back(stub_region);
     }
 
+    for (const auto& [bname, binding] : binding_map) {
+        if (binding.prebound_va == 0u) {
+            continue;
+        }
+        MachOProvenanceRegion prebound_region;
+        prebound_region.va_start       = binding.prebound_va;
+        prebound_region.size           = 4u;
+        prebound_region.vm_prot        = 0x5u; // R | X (strict W^X)
+        prebound_region.classification = binding.classification;
+        prebound_region.label          = "prebound:" + bname;
+        out.provenance_regions.push_back(std::move(prebound_region));
+    }
+
     out.status = ObjectIntegrationStatus::Success;
     return out;
 }
@@ -1363,11 +1385,16 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
 
     auto classify_vm_prot = [](const MachOObjectSectionInfo& sec) noexcept -> std::uint32_t {
         if ((sec.flags & (kSecAttrPureInsn | kSecAttrSomeInsn)) != 0u ||
-            (sec.segname == "__TEXT" && sec.sectname == "__text")) {
+            (sec.segname == "__TEXT" && sec.sectname == "__text") ||
+            sec.segname == "__TEXT_EXEC") {
             return 0x5u; // R | X (strict W^X)
         }
-        if (sec.segname == "__TEXT" || sec.segname == "__DATA_CONST") {
+        if (sec.segname == "__TEXT" || sec.segname == "__DATA_CONST" ||
+            sec.segname == "__AUTH_CONST") {
             return 0x1u; // R
+        }
+        if (sec.segname == "__AUTH") {
+            return 0x3u; // R | W
         }
         return 0x3u; // R | W (__DATA, __BOOTDATA, zerofill)
     };
@@ -1567,9 +1594,9 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
 
     // Compute section$start$/section$end$ & segment$start$/segment$end$ boundaries from placed sections.
     std::map<std::string, std::uint64_t> section_boundary_vas;
+    std::map<std::string, std::pair<std::uint64_t, std::uint64_t>> seg_spans;
     if (opts.synthesize_section_boundary_symbols) {
         std::map<std::string, std::pair<std::uint64_t, std::uint64_t>> sec_spans;
-        std::map<std::string, std::pair<std::uint64_t, std::uint64_t>> seg_spans;
         for (const auto& s : out.staged_sections) {
             const std::uint64_t s_end = s.va + s.size;
             const std::string skey = s.segname + "$" + s.sectname;
@@ -1766,6 +1793,41 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
                     b_entry.is_undefined = false;
                     synthesized_boundary_syms[sym.name] = b_entry;
                     continue;
+                }
+                if (opts.synthesize_section_boundary_symbols) {
+                    std::string absent_seg;
+                    bool is_boundary_sym = false;
+                    if (sym.name.rfind("section$start$", 0) == 0 || sym.name.rfind("section$end$", 0) == 0) {
+                        const std::size_t prefix_len = (sym.name[8] == 's') ? 14u : 12u;
+                        const std::string rest = sym.name.substr(prefix_len);
+                        const std::size_t dollar_pos = rest.find('$');
+                        if (dollar_pos != std::string::npos && dollar_pos > 0u &&
+                            dollar_pos + 1u < rest.size()) {
+                            absent_seg = rest.substr(0, dollar_pos);
+                            is_boundary_sym = true;
+                        }
+                    } else if (sym.name.rfind("segment$start$", 0) == 0 || sym.name.rfind("segment$end$", 0) == 0) {
+                        const std::size_t prefix_len = (sym.name[8] == 's') ? 14u : 12u;
+                        const std::string rest = sym.name.substr(prefix_len);
+                        if (!rest.empty()) {
+                            absent_seg = rest;
+                            is_boundary_sym = true;
+                        }
+                    }
+                    if (is_boundary_sym) {
+                        auto seg_it = seg_spans.find(absent_seg);
+                        const std::uint64_t empty_va = (seg_it != seg_spans.end())
+                            ? seg_it->second.second
+                            : (opts.rodata_base_va != 0u ? opts.rodata_base_va : opts.text_base_va);
+                        sym.resolved_va = empty_va;
+                        sym.classification = SymbolProvenanceClassification::GenuineUpstream;
+                        sym.is_resolved = true;
+                        MachOSymbolEntry b_entry = sym;
+                        b_entry.is_defined = true;
+                        b_entry.is_undefined = false;
+                        synthesized_boundary_syms[sym.name] = b_entry;
+                        continue;
+                    }
                 }
                 sym.resolved_va = 0u;
                 sym.is_resolved = false;
@@ -2220,12 +2282,14 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
                 }
 
                 std::int64_t code_addend = cur_addend;
-                std::int64_t orig_bias = 0;
-                if (!checked_sub_u64_to_i64(0u, target_sec_orig_addr, orig_bias) ||
-                    !checked_add_i64(code_addend, orig_bias, code_addend)) {
-                    out.status = ObjectIntegrationStatus::IntegerOverflow;
-                    out.error_message = "Overflow adjusting section-relative code addend for " + target_name;
-                    return out;
+                if (target_sec_orig_addr != 0u && cur_addend != 0) {
+                    std::int64_t orig_bias = 0;
+                    if (!checked_sub_u64_to_i64(0u, target_sec_orig_addr, orig_bias) ||
+                        !checked_add_i64(code_addend, orig_bias, code_addend)) {
+                        out.status = ObjectIntegrationStatus::IntegerOverflow;
+                        out.error_message = "Overflow adjusting section-relative code addend for " + target_name;
+                        return out;
+                    }
                 }
 
                 std::uint64_t eff_target_va = 0;
@@ -2425,6 +2489,18 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
         }
         reg.label = s.object_label + ":" + s.segname + "," + s.sectname;
         out.provenance_regions.push_back(std::move(reg));
+    }
+    for (const auto& [bname, binding] : binding_map) {
+        if (binding.prebound_va == 0u) {
+            continue;
+        }
+        MachOProvenanceRegion prebound_reg;
+        prebound_reg.va_start       = binding.prebound_va;
+        prebound_reg.size           = 4u;
+        prebound_reg.vm_prot        = 0x5u; // R | X (strict W^X)
+        prebound_reg.classification = binding.classification;
+        prebound_reg.label          = "prebound:" + bname;
+        out.provenance_regions.push_back(std::move(prebound_reg));
     }
 
     out.status = ObjectIntegrationStatus::Success;

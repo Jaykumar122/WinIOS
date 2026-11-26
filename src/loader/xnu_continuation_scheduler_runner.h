@@ -51,6 +51,16 @@ public:
         ::Memory& out_mem,
         std::string& out_error);
 
+    // Link the C284 10-object set PLUS genuine upstream lock_ticket.o,
+    // sched_dualq.o, priority.o, sfi.o (and optional bsd_kern.o), with
+    // _lck_spin_* -> _lck_ticket_* trampolines, preemption accessors/mutators
+    // on TPIDR_EL1 + 0x1C0, and lockstat/timeout data & function bindings.
+    [[nodiscard]] static bool load_and_stage_scheduler_closure(
+        const XnuRunnerConfig& cfg,
+        MachOMultiObjectLinkResult& out_link,
+        ::Memory& out_mem,
+        std::string& out_error);
+
     // Prepare a CPU core at EL1h with EnIA=1, EnIB=1, FPEN=0b11, PAN=pan_enabled.
     static void configure_arm64e_cpu(::CPU& cpu,
                                      const winios::cpu::PacKeyRing& keys,

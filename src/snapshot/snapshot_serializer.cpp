@@ -325,6 +325,11 @@ SnapshotResult deserialize_cpu_state(const std::uint8_t* src, std::size_t size, 
         cpu.set_tpidr_el1(decoded_tpidr_el1);
         cpu.set_tpidrro_el0(decoded_tpidrro_el0);
         cpu.set_pstate_pan(decoded_pstate_pan);
+    } else {
+        cpu.set_tpidr_el0(0ULL);
+        cpu.set_tpidr_el1(0ULL);
+        cpu.set_tpidrro_el0(0ULL);
+        cpu.set_pstate_pan(false);
     }
 
     return SnapshotResult::ok();

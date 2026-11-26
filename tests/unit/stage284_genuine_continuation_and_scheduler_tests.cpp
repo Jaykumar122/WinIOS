@@ -80,7 +80,7 @@ void test_genuine_continuation_and_ml_interrupts() {
     const std::uint64_t panic_stub_va = 0x00780100ULL;
     cfg.extra_bindings = {
         {"_kpc_off_cpu_active", SymbolProvenanceClassification::WinIOSArchitectural, {}, kpc_flag_va, "kpc flag=0"},
-        {"_panic", SymbolProvenanceClassification::TestHarnessStub, {0xD4200000u}, panic_stub_va, "BRK #0 panic sentinel"},
+        {"_panic", SymbolProvenanceClassification::TestHarnessStub, {}, panic_stub_va, "BRK #0 panic sentinel"},
     };
 
     MachOMultiObjectLinkResult link;
@@ -188,7 +188,7 @@ void test_genuine_pcb_switch_and_stack_handoff() {
     const std::uint64_t panic_stub_va = 0x00780100ULL;
     cfg.extra_bindings = {
         {"_kpc_off_cpu_active", SymbolProvenanceClassification::WinIOSArchitectural, {}, kpc_flag_va, "kpc flag=0"},
-        {"_panic", SymbolProvenanceClassification::TestHarnessStub, {0xD4200000u}, panic_stub_va, "BRK #0 panic sentinel"},
+        {"_panic", SymbolProvenanceClassification::TestHarnessStub, {}, panic_stub_va, "BRK #0 panic sentinel"},
     };
 
     MachOMultiObjectLinkResult link;

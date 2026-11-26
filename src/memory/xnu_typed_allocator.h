@@ -35,8 +35,9 @@ inline constexpr std::uint32_t kKtVm         = 0x0010u;
 inline constexpr std::uint32_t kKtChanged    = 0x0020u;
 inline constexpr std::uint32_t kKtChanged2   = 0x0040u;
 inline constexpr std::uint32_t kKtPtrArray   = 0x0080u;
-inline constexpr std::uint32_t kKtNoshared   = 0x0100u;
-inline constexpr std::uint32_t kKtProcessed  = 0x0400u;
+inline constexpr std::uint32_t kKtNoshared   = 0x2000u;
+inline constexpr std::uint32_t kKtSlid       = 0x4000u;
+inline constexpr std::uint32_t kKtProcessed  = 0x8000u;
 inline constexpr std::uint32_t kKtHashShift  = 16u;
 
 enum class KallocHeapId : std::uint8_t {
