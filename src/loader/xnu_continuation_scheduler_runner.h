@@ -20,6 +20,7 @@ struct XnuRunnerConfig {
     std::size_t   ram_size_bytes{0x00800000ULL}; // 8 MiB guest RAM
     winios::cpu::PacKeyRing pac_keys{};
     std::vector<BoundedExternalBinding> extra_bindings;
+    bool          use_genuine_dualq_and_waitq{false};
 };
 
 struct XnuStepExecutionReport {

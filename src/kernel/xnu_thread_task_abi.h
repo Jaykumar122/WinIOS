@@ -14,6 +14,8 @@ namespace winios::kernel::xnu_abi {
 // struct thread (osfmk/kern/thread.h)
 inline constexpr std::size_t kSizeofThread              = 1328;
 inline constexpr std::size_t kThreadWaitq               = 40;
+inline constexpr std::size_t kThreadRunq                = 32;
+inline constexpr std::size_t kThreadWaitEvent           = 24;
 inline constexpr std::size_t kThreadWaitResult          = 208;
 inline constexpr std::size_t kThreadContinuation        = 216;
 inline constexpr std::size_t kThreadParameter           = 224;
@@ -31,9 +33,17 @@ inline constexpr std::size_t kThreadPreemptionCount     = 448; // ACT_PREEMPT_CN
 inline constexpr std::size_t kThreadRopPid              = 456; // TH_ROP_PID
 inline constexpr std::size_t kThreadJopPid              = 464; // TH_JOP_PID
 inline constexpr std::size_t kThreadState               = 480;
+inline constexpr std::size_t kThreadSchedMode           = 484;
 inline constexpr std::size_t kThreadSchedFlags          = 504;
+inline constexpr std::size_t kThreadSchedPri            = 508; // int16_t
+inline constexpr std::size_t kThreadBasePri             = 510; // int16_t
 inline constexpr std::size_t kThreadSuspendCount        = 522; // int16_t
 inline constexpr std::size_t kThreadIotierOverride      = 524; // TH_IOTIER_OVERRIDE
+inline constexpr std::size_t kThreadLastProcessor       = 648;
+inline constexpr std::size_t kThreadChosenProcessor     = 656;
+inline constexpr std::size_t kThreadCSwitch             = 716;
+inline constexpr std::size_t kThreadPSwitch             = 720;
+inline constexpr std::size_t kThreadPsSwitch            = 724;
 inline constexpr std::size_t kThreadUserStopCount       = 920; // int32_t
 inline constexpr std::size_t kThreadRecover             = 944; // TH_RECOVER
 inline constexpr std::size_t kThreadTro                 = 984; // t_tro
@@ -82,6 +92,30 @@ inline constexpr std::size_t kProcessorCurrentPri       = 48;
 inline constexpr std::size_t kProcessorCpuId            = 84;
 inline constexpr std::size_t kProcessorFirstTimeslice   = 120;
 inline constexpr std::size_t kProcessorRunq             = 512;
+inline constexpr std::size_t kProcessorPrimary          = 1392;
+
+// struct waitq & struct run_queue & struct processor_set (C286 compiler-verified)
+inline constexpr std::size_t kSizeofWaitq               = 24;
+inline constexpr std::size_t kSizeofRunQueue            = 816;
+inline constexpr std::size_t kRunQueueHighq             = 0;
+inline constexpr std::size_t kRunQueueBitmap            = 8;
+inline constexpr std::size_t kRunQueueCount             = 24;
+inline constexpr std::size_t kRunQueueUrgency           = 28;
+inline constexpr std::size_t kRunQueueQueues            = 32;
+inline constexpr std::size_t kSizeofProcessorSet        = 16000;
+inline constexpr std::size_t kPsetId                    = 0;
+inline constexpr std::size_t kPsetOnlineProcessorCount  = 4;
+inline constexpr std::size_t kPsetLastChosen            = 20;
+inline constexpr std::size_t kPsetCpuBitmask            = 88;
+inline constexpr std::size_t kPsetRecommendedBitmask    = 96;
+inline constexpr std::size_t kPsetCpuStateMap           = 104;
+inline constexpr std::size_t kPsetPrimaryMap            = 160;
+inline constexpr std::size_t kPsetCpuAvailableMap       = 176;
+inline constexpr std::size_t kPsetSchedLock             = 256;
+inline constexpr std::size_t kPsetRunq                  = 272;
+inline constexpr std::size_t kPsetNodePtr               = 15664;
+inline constexpr std::size_t kPsetPreferredLastChosen   = 15920;
+inline constexpr std::size_t kSizeofPsetNode            = 80;
 
 // struct cpu_data (osfmk/arm/cpu_data_internal.h)
 inline constexpr std::size_t kSizeofCpuData             = 928; // cdSize
