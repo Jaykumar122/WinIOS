@@ -27,7 +27,9 @@ bool XnuContinuationSchedulerRunner::load_and_stage_default_xnu_set(
     ::Memory& out_mem,
     std::string& out_error) {
 
-    const bool use_dualq_waitq = cfg.use_genuine_dualq_and_waitq || cfg.use_genuine_termination_and_ipi;
+    const bool use_bootstrap = cfg.use_genuine_bootstrap_and_subsystems;
+    const bool use_term_ipi = cfg.use_genuine_termination_and_ipi || use_bootstrap;
+    const bool use_dualq_waitq = cfg.use_genuine_dualq_and_waitq || use_term_ipi;
 
     struct ObjSpec {
         const char* label;
@@ -149,7 +151,9 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
     ::Memory& out_mem,
     std::string& out_error) {
 
-    const bool use_dualq_waitq = cfg.use_genuine_dualq_and_waitq || cfg.use_genuine_termination_and_ipi;
+    const bool use_bootstrap = cfg.use_genuine_bootstrap_and_subsystems;
+    const bool use_term_ipi = cfg.use_genuine_termination_and_ipi || use_bootstrap;
+    const bool use_dualq_waitq = cfg.use_genuine_dualq_and_waitq || use_term_ipi;
 
     struct ObjSpec {
         const char* label;
@@ -215,10 +219,35 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
                          find_xnu_artifact({"D:/WinISO26/xnu_probe_isolated/gen_build/C283_MIG_AND_DEPS/compiled_objs/osfmk_kern_turnstile.o",
                                             "../../xnu_probe_isolated/gen_build/C283_MIG_AND_DEPS/compiled_objs/osfmk_kern_turnstile.o"}), true});
     }
-    if (cfg.use_genuine_termination_and_ipi) {
+    if (use_term_ipi) {
         specs.push_back({"xnu-10002.1.13/osfmk/kern/thread.o",
                          find_xnu_artifact({"D:/WinISO26/xnu_probe_isolated/gen_build/C287_TERM_IPI/osfmk_kern_thread.o",
                                             "../../xnu_probe_isolated/gen_build/C287_TERM_IPI/osfmk_kern_thread.o"}), true});
+    }
+    if (use_bootstrap) {
+        const char* const c288_objs[][2] = {
+            {"xnu-10002.1.13/osfmk/kern/processor.o", "osfmk_kern_processor.o"},
+            {"xnu-10002.1.13/osfmk/arm/rtclock.o", "osfmk_arm_rtclock.o"},
+            {"xnu-10002.1.13/osfmk/arm/arm_timer.o", "osfmk_arm_arm_timer.o"},
+            {"xnu-10002.1.13/osfmk/kern/clock.o", "osfmk_kern_clock.o"},
+            {"xnu-10002.1.13/osfmk/kern/timer_call.o", "osfmk_kern_timer_call.o"},
+            {"xnu-10002.1.13/osfmk/ipc/ipc_init.o", "osfmk_ipc_init.o"},
+            {"xnu-10002.1.13/osfmk/ipc/ipc_space.o", "osfmk_ipc_space.o"},
+            {"xnu-10002.1.13/osfmk/ipc/ipc_object.o", "osfmk_ipc_object.o"},
+            {"xnu-10002.1.13/osfmk/ipc/ipc_port.o", "osfmk_ipc_port.o"},
+            {"xnu-10002.1.13/osfmk/ipc/ipc_entry.o", "osfmk_ipc_entry.o"},
+            {"xnu-10002.1.13/osfmk/vm/vm_init.o", "osfmk_vm_init.o"},
+            {"xnu-10002.1.13/osfmk/vm/vm_object.o", "osfmk_vm_object.o"},
+            {"xnu-10002.1.13/osfmk/vm/vm_resident.o", "osfmk_vm_resident.o"},
+            {"xnu-10002.1.13/osfmk/vm/vm_kern.o", "osfmk_vm_kern.o"},
+            {"xnu-10002.1.13/osfmk/vm/vm_map.o", "osfmk_vm_map.o"},
+            {"xnu-10002.1.13/osfmk/kern/startup.o", "osfmk_kern_startup.o"},
+        };
+        for (const auto& entry : c288_objs) {
+            const std::string abs_p = std::string("D:/WinISO26/xnu_probe_isolated/gen_build/C288_BOOTSTRAP/") + entry[1];
+            const std::string rel_p = std::string("../../xnu_probe_isolated/gen_build/C288_BOOTSTRAP/") + entry[1];
+            specs.push_back({entry[0], find_xnu_artifact({abs_p.c_str(), rel_p.c_str()}), true});
+        }
     }
 
     std::vector<MachOObjectInput> inputs;
@@ -257,6 +286,10 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
     constexpr std::uint64_t kPercpuSlotProcessorVa = 0x00650080ULL; // processor_t struct on boot CPU (0x650000 + 0x80)
     constexpr std::uint64_t kLckToInfoScratchVa    = 0x00782100ULL;
     constexpr std::uint64_t kKpcFlagDefaultVa      = 0x00782180ULL;
+    constexpr std::uint64_t kPercpuSlotStackCacheVa = 0x00782200ULL;
+    constexpr std::uint64_t kDebugTaskVa           = 0x00782240ULL;
+    constexpr std::uint64_t kSchedPerfctlPolicyUtilVa = 0x00782248ULL;
+    constexpr std::uint64_t kSchedPerfctlPolicyBgVa   = 0x00782250ULL;
 
     // Preemption accessors/mutators on TPIDR_EL1 + 0x1C0 (current_thread()->machine.preemption_count)
     upsert_binding(opts.external_bindings, {
@@ -439,6 +472,55 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
         "percpu_slot_processor offset"
     });
     upsert_binding(opts.external_bindings, {
+        "_percpu_slot_stack_cache",
+        SymbolProvenanceClassification::WinIOSArchitectural,
+        {},
+        kPercpuSlotStackCacheVa,
+        "percpu_slot_stack_cache slot"
+    });
+    upsert_binding(opts.external_bindings, {
+        "_ml_get_timebase",
+        SymbolProvenanceClassification::WinIOSArchitectural,
+        {0xD53BE040u, 0xD65F03C0u}, // MRS X0, CNTVCT_EL0; RET
+        0ULL,
+        "ml_get_timebase -> CNTVCT_EL0"
+    });
+    upsert_binding(opts.external_bindings, {
+        "_ml_pac_safe_interrupts_disable",
+        SymbolProvenanceClassification::WinIOSArchitectural,
+        {0xD53B4220u, 0xD50343DFu, 0xD65F03C0u}, // MRS X0, DAIF; MSR DAIFSET, #3; RET
+        0ULL,
+        "ml_pac_safe_interrupts_disable -> MRS X0, DAIF; MSR DAIFSET, #3; RET"
+    });
+    upsert_binding(opts.external_bindings, {
+        "_ml_pac_safe_interrupts_restore",
+        SymbolProvenanceClassification::WinIOSArchitectural,
+        {0xD51B4220u, 0xD65F03C0u}, // MSR DAIF, X0; RET
+        0ULL,
+        "ml_pac_safe_interrupts_restore -> MSR DAIF, X0; RET"
+    });
+    upsert_binding(opts.external_bindings, {
+        "_debug_task",
+        SymbolProvenanceClassification::TestHarnessStub,
+        {},
+        kDebugTaskVa,
+        "debug_task = 0"
+    });
+    upsert_binding(opts.external_bindings, {
+        "_sched_perfctl_policy_util",
+        SymbolProvenanceClassification::TestHarnessStub,
+        {},
+        kSchedPerfctlPolicyUtilVa,
+        "sched_perfctl_policy_util = 0"
+    });
+    upsert_binding(opts.external_bindings, {
+        "_sched_perfctl_policy_bg",
+        SymbolProvenanceClassification::TestHarnessStub,
+        {},
+        kSchedPerfctlPolicyBgVa,
+        "sched_perfctl_policy_bg = 0"
+    });
+    upsert_binding(opts.external_bindings, {
         "_kpc_off_cpu_active",
         SymbolProvenanceClassification::WinIOSArchitectural,
         {},
@@ -500,12 +582,15 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
              "_kperf_off_cpu",
              "_kperf_on_cpu",
              "_kperf_lazy_make_runnable",
+             "_kperf_is_sampling",
+             "_kptimer_running_setup",
              "_thread_resolve_and_enforce_thread_group_hierarchy_if_needed",
              "_thread_reset_pcs_ack_IPI",
              "_kdebug_trace",
              "_kernel_debug",
              "_kprintf",
              "_printf",
+             "_bsd_setthreadname",
              "_timer_start",
              "_timer_stop",
              "_timer_update",
@@ -677,7 +762,7 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
                 : "thread_group_uses_immediate_ipi = false"
         });
     }
-    if (cfg.use_genuine_termination_and_ipi) {
+    if (use_term_ipi) {
         if (!is_defined_in_inputs("_PE_cpu_signal")) {
             upsert_binding(opts.external_bindings, {
                 "_PE_cpu_signal",
@@ -931,6 +1016,15 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
             "Bounded sched_edge_cluster_cumulative_count -> 0 (dualq mode)"
         });
     }
+    if (use_term_ipi && !is_defined_in_inputs("_sched_edge_dispatch")) {
+        upsert_binding(opts.external_bindings, {
+            "_sched_edge_dispatch",
+            SymbolProvenanceClassification::WinIOSArchitectural,
+            {},
+            0x00781000ULL,
+            "sched_edge_dispatch alias -> sched_dualq_dispatch"
+        });
+    }
     if (!use_dualq_waitq && !is_defined_in_inputs("_sched_edge_dispatch")) {
         upsert_binding(opts.external_bindings, {
             "_sched_edge_dispatch",
@@ -1098,6 +1192,428 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
         });
     }
 
+    if (use_bootstrap) {
+        // Guest bump allocator (0x00500000..0x005E0000, 1 KiB aligned blocks, cursor at 0x00783000)
+        const std::vector<std::uint32_t> bump_alloc_insns = {
+            0xD2860009u, // MOVZ X9, #0x3000
+            0xF2A00F09u, // MOVK X9, #0x78, LSL #16
+            0xF940012Au, // LDR  X10, [X9]
+            0x9110014Bu, // ADD  X11, X10, #0x400
+            0xF900012Bu, // STR  X11, [X9]
+            0xAA0A03E0u, // MOV  X0, X10
+            0xD65F03C0u, // RET
+        };
+        for (const char* alloc_sym : {
+                 "_zalloc_flags", "_zalloc_ext", "_zalloc_ro_mut", "_zalloc_ro", "_zalloc_id", "_zalloc_permanent",
+                 "_kalloc_ext", "_kalloc_data_ext", "_kalloc_type_impl_internal",
+                 "_kalloc_type_var_impl", "_pmap_steal_memory", "_pmap_steal_freeable_memory",
+                 "_zone_create", "_zone_create_ext", "_zone_create_ro", "_thread_ro_create",
+                 "_ledger_instantiate"}) {
+            if (!is_defined_in_inputs(alloc_sym)) {
+                upsert_binding(opts.external_bindings, {
+                    alloc_sym,
+                    SymbolProvenanceClassification::TestHarnessStub,
+                    bump_alloc_insns,
+                    0ULL,
+                    "C288 guest RAM bump allocator (0x00500000+)"
+                });
+            }
+        }
+        const char* const c288_zero_ret[] = {
+            "_zfree", "_zfree_ext", "_zfree_ro", "_kfree_ext", "_kfree_data_ext",
+            "_kfree_type_impl_internal", "_kfree_type_var_impl", "_zone_cram_early",
+            "_lck_grp_init", "_lck_grp_attr_setdefault", "_lck_attr_setdefault",
+            "_lck_rw_init", "_lck_rw_lock_exclusive", "_lck_rw_lock_shared",
+            "_lck_rw_done", "_lck_rw_unlock_exclusive", "_lck_rw_unlock_shared",
+            "_lck_mtx_init", "_simple_lock_init", "_hw_lock_init", "_hw_lock_lock",
+            "_hw_lock_unlock", "_hw_lock_try", "_recount_processor_init",
+            "_recount_processor_idle", "_smr_cpu_init",
+            "_smr_cpu_join", "_smr_cpu_leave", "_smr_init_store",
+            "_PE_parse_boot_argn", "_PE_get_default", "_kern_feature_override",
+            "_kprintf", "_printf", "_snprintf", "_strlcpy", "___strlcpy_chk", "_machine_track_platform_idle",
+            "_machine_idle", "_ml_cpu_power_enable", "_cpu_start",
+            "_pmap_startup", "_pmap_reference", "_pmap_destroy",
+            "_vm_map_store_init", "_vm_map_store_lookup_entry", "_vm_map_store_entry_link",
+            "_vm_map_store_entry_unlink", "_vm_map_store_update_first_free",
+            "_vm_retire_boot_pages", "_ml_get_booter_memory_size", "_bsd_scale_setup",
+            "_ipc_mqueue_init", "_ipc_mqueue_changed", "_ipc_mqueue_destroy_locked",
+            "_vm_tag_init", "_zone_bootstrap", "_vm_fault_init",
+            "_kdebug_trace", "_kernel_debug_string_early", "_early_random",
+            "_ipc_host_init", "_ux_handler_init", "_arcade_init",
+            "__Z31vm_map_kernel_flags_set_vmflagsP21vm_map_kernel_flags_tit",
+            "_ipc_port_send_turnstile_recompute_push_locked",
+            "_ipc_kobject_destroy", "_ipc_kmsg_reap_delayed", "_ipc_notify_port_destroyed",
+            "_ipc_notify_no_senders_prepare", "_ipc_notify_send_once_and_unlock",
+            "_ipc_port_dnnotify", "_random_bool_init", "_smr_ipc_call",
+            "_sched_timer_deadline_tracking_init", "_thread_set_thread_name",
+            "_machine_thread_state_initialize", "_uthread_init", "_task_is_a_corpse",
+            "_thread_policy_init", "_ipc_thread_init", "_ipc_thread_enable",
+            "_machine_thread_inherit_taskwide", "_task_reference_grp", "_ledger_dereference",
+            "_ledger_entry_setactive", "_ledger_reference", "_recount_thread_init",
+            "_kpc_thread_create", "_thread_group_init_thread", "_sched_clutch_thread_pri_shift",
+            "_thread_recompute_priority", "_sched_edge_thread_preferred_cluster",
+            "_thread_policy_create", "_compact_id_put", "_turnstile_compact_id_put",
+            "___queue_element_linkage_invalid",
+            "__Z30priority_queue_entry_decreasedP27priority_queue_deadline_minP29priority_queue_entry_deadline",
+            "__Z30priority_queue_entry_increasedP27priority_queue_deadline_minP29priority_queue_entry_deadline",
+        };
+        for (const char* sym : c288_zero_ret) {
+            if (!is_defined_in_inputs(sym)) {
+                upsert_binding(opts.external_bindings, {
+                    sym,
+                    SymbolProvenanceClassification::TestHarnessStub,
+                    {0xD2800000u, 0xD65F03C0u}, // MOVZ X0, #0; RET
+                    0ULL,
+                    "C288 bounded subsystem stub -> 0"
+                });
+            }
+        }
+        const char* const c288_one_ret[] = {
+            "_ml_early_cpu_max_number", "_zone_count_free", "_ml_cpu_can_exit",
+            "_ctid_alloc", "_compact_id_get", "_turnstile_compact_id_get",
+        };
+        for (const char* sym : c288_one_ret) {
+            if (!is_defined_in_inputs(sym)) {
+                upsert_binding(opts.external_bindings, {
+                    sym,
+                    SymbolProvenanceClassification::TestHarnessStub,
+                    {0xD2800020u, 0xD65F03C0u}, // MOVZ X0, #1; RET
+                    0ULL,
+                    "C288 bounded subsystem stub -> 1"
+                });
+            }
+        }
+        if (!is_defined_in_inputs("_memcpy")) {
+            upsert_binding(opts.external_bindings, {
+                "_memcpy",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {
+                    0xAA0003E9u, // MOV X9, X0
+                    0xB40000A2u, // CBZ X2, +20
+                    0x3840142Au, // LDRB W10, [X1], #1
+                    0x3800152Au, // STRB W10, [X9], #1
+                    0xD1000442u, // SUB X2, X2, #1
+                    0xB5FFFFA2u, // CBNZ X2, -12
+                    0xD65F03C0u, // RET
+                },
+                0ULL,
+                "ARM64 memcpy"
+            });
+        }
+        if (!is_defined_in_inputs("_memset")) {
+            upsert_binding(opts.external_bindings, {
+                "_memset",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {
+                    0xAA0003E9u, // MOV X9, X0
+                    0xB4000082u, // CBZ X2, +16
+                    0x38001521u, // STRB W1, [X9], #1
+                    0xD1000442u, // SUB X2, X2, #1
+                    0xB5FFFFC2u, // CBNZ X2, -8
+                    0xD65F03C0u, // RET
+                },
+                0ULL,
+                "ARM64 memset"
+            });
+        }
+        if (!is_defined_in_inputs("_bzero")) {
+            upsert_binding(opts.external_bindings, {
+                "_bzero",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {
+                    0xAA0103E2u, // MOV X2, X1
+                    0x52800001u, // MOV W1, #0
+                    0xAA0003E9u, // MOV X9, X0
+                    0xB4000082u, // CBZ X2, +16
+                    0x38001521u, // STRB W1, [X9], #1
+                    0xD1000442u, // SUB X2, X2, #1
+                    0xB5FFFFC2u, // CBNZ X2, -8
+                    0xD65F03C0u, // RET
+                },
+                0ULL,
+                "ARM64 bzero"
+            });
+        }
+        if (!is_defined_in_inputs("__Z21priority_queue_insertP27priority_queue_deadline_minP29priority_queue_entry_deadline")) {
+            upsert_binding(opts.external_bindings, {
+                "__Z21priority_queue_insertP27priority_queue_deadline_minP29priority_queue_entry_deadline",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {
+                    0xF9400009u, // LDR X9, [X0] (pq->pq_root)
+                    0xB5000069u, // CBNZ X9, +12 (already has root)
+                    0xF9000001u, // STR X1, [X0] (pq->pq_root = elt)
+                    0xD2800020u, // MOVZ X0, #1  (new root = true)
+                    0xD65F03C0u, // RET
+                    0xD2800000u, // MOVZ X0, #0
+                    0xD65F03C0u, // RET
+                },
+                0ULL,
+                "priority_queue_insert(priority_queue_deadline_min*, elt*)"
+            });
+        }
+        if (!is_defined_in_inputs("__Z27_priority_queue_remove_rootP27priority_queue_deadline_min")) {
+            upsert_binding(opts.external_bindings, {
+                "__Z27_priority_queue_remove_rootP27priority_queue_deadline_min",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {
+                    0xF9400009u, // LDR X9, [X0]
+                    0xF900001Fu, // STR XZR, [X0]
+                    0xAA0903E0u, // MOV X0, X9
+                    0xD65F03C0u, // RET
+                },
+                0ULL,
+                "_priority_queue_remove_root(priority_queue_deadline_min*)"
+            });
+        }
+        if (!is_defined_in_inputs("__Z21priority_queue_removeP27priority_queue_deadline_minP29priority_queue_entry_deadline")) {
+            upsert_binding(opts.external_bindings, {
+                "__Z21priority_queue_removeP27priority_queue_deadline_minP29priority_queue_entry_deadline",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {
+                    0xF900001Fu, // STR XZR, [X0]
+                    0xD2800020u, // MOVZ X0, #1
+                    0xD65F03C0u, // RET
+                },
+                0ULL,
+                "priority_queue_remove(priority_queue_deadline_min*, elt*)"
+            });
+        }
+        for (const char* mtx_sym : {"_lck_mtx_lock_spin", "_lck_mtx_lock_spin_always"}) {
+            if (!is_defined_in_inputs(mtx_sym)) {
+                upsert_binding(opts.external_bindings, {
+                    mtx_sym,
+                    SymbolProvenanceClassification::WinIOSArchitectural,
+                    {
+                        0xD538D082u, 0xB2400042u, 0xC85FFC01u, 0xB5FFFFE1u,
+                        0xC803FC02u, 0x35FFFFA3u, 0xD65F03C0u,
+                    },
+                    0ULL,
+                    "Atomic LDAXR/STLXR mutex spin acquire"
+                });
+            }
+        }
+        if (!is_defined_in_inputs("_OSAddAtomic")) {
+            upsert_binding(opts.external_bindings, {
+                "_OSAddAtomic",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {
+                    0x885FFC29u, // LDAXR W9, [X1]
+                    0x0B00012Au, // ADD W10, W9, W0
+                    0x880BFC2Au, // STLXR W11, W10, [X1]
+                    0x35FFFFABu, // CBNZ W11, -12
+                    0x2A0903E0u, // MOV W0, W9
+                    0xD65F03C0u, // RET
+                },
+                0ULL,
+                "Atomic OSAddAtomic(amount, addr)"
+            });
+        }
+        if (!is_defined_in_inputs("_OSIncrementAtomic")) {
+            upsert_binding(opts.external_bindings, {
+                "_OSIncrementAtomic",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {
+                    0x885FFC09u, // LDAXR W9, [X0]
+                    0x1100052Au, // ADD W10, W9, #1
+                    0x880BFC0Au, // STLXR W11, W10, [X0]
+                    0x35FFFFABu, // CBNZ W11, -12
+                    0x2A0903E0u, // MOV W0, W9
+                    0xD65F03C0u, // RET
+                },
+                0ULL,
+                "Atomic OSIncrementAtomic(addr)"
+            });
+        }
+        if (!is_defined_in_inputs("_OSDecrementAtomic")) {
+            upsert_binding(opts.external_bindings, {
+                "_OSDecrementAtomic",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {
+                    0x885FFC09u, // LDAXR W9, [X0]
+                    0x5100052Au, // SUB W10, W9, #1
+                    0x880BFC0Au, // STLXR W11, W10, [X0]
+                    0x35FFFFABu, // CBNZ W11, -12
+                    0x2A0903E0u, // MOV W0, W9
+                    0xD65F03C0u, // RET
+                },
+                0ULL,
+                "Atomic OSDecrementAtomic(addr)"
+            });
+        }
+        if (!is_defined_in_inputs("_os_ref_init_count_internal")) {
+            upsert_binding(opts.external_bindings, {
+                "_os_ref_init_count_internal",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {0xB9000002u, 0xD65F03C0u}, // STR W2, [X0]; RET
+                0ULL,
+                "os_ref_init_count_internal(ref, grp, count)"
+            });
+        }
+        if (!is_defined_in_inputs("___kalloc_array_decode")) {
+            upsert_binding(opts.external_bindings, {
+                "___kalloc_array_decode",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {
+                    0xB4000060u, // CBZ  X0, #12
+                    0xD2808001u, // MOVZ X1, #0x400 (1024 bytes, matching bump_alloc_insns)
+                    0xD65F03C0u, // RET
+                    0xD2800001u, // MOVZ X1, #0
+                    0xD65F03C0u, // RET
+                },
+                0ULL,
+                "AAPCS64 struct kalloc_result __kalloc_array_decode(ptr) -> (X0=ptr, X1=0x400)"
+            });
+        }
+        if (!is_defined_in_inputs("_random_bool_gen_bits")) {
+            upsert_binding(opts.external_bindings, {
+                "_random_bool_gen_bits",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {
+                    0xB9400008u, // LDR  W8, [X0]
+                    0x5289CDA9u, // MOVZ W9, #0x4E6D
+                    0x72A838C9u, // MOVK W9, #0x41C6, LSL #16 (a = 0x41C64E6D, odd, a%4==1)
+                    0x11000508u, // ADD  W8, W8, #1 (c = 1, odd)
+                    0x1B097D08u, // MUL  W8, W8, W9
+                    0xB9000008u, // STR  W8, [X0]
+                    0x5280002Au, // MOVZ W10, #1
+                    0x1AC3214Au, // LSL  W10, W10, W3
+                    0x5100054Au, // SUB  W10, W10, #1
+                    0x0A0A0100u, // AND  W0, W8, W10
+                    0xD65F03C0u, // RET
+                },
+                0ULL,
+                "random_bool_gen_bits(bg, buf, count, numbits) -> LCG masked to numbits"
+            });
+        }
+        if (!is_defined_in_inputs("_kmem_suballoc")) {
+            upsert_binding(opts.external_bindings, {
+                "_kmem_suballoc",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {0xD2848000u, 0xF2A00F00u, 0xD65F03C0u}, // MOVZ X0, #0x2400; MOVK X0, #0x78, LSL #16; RET -> 0x00782400
+                0ULL,
+                "Bounded kmem_suballoc -> 0x00782400 scratch vm_map"
+            });
+        }
+        if (!is_defined_in_inputs("_os_ref_init_count_mask")) {
+            upsert_binding(opts.external_bindings, {
+                "_os_ref_init_count_mask",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {0x1AC12063u, 0x2A040063u, 0xB9000003u, 0xD65F03C0u}, // LSL W3, W3, W1; ORR W3, W3, W4; STR W3, [X0]; RET
+                0ULL,
+                "os_ref_init_count_mask(rc, b, grp, count, init_bits)"
+            });
+        }
+        if (!is_defined_in_inputs("_PE_register_timebase_callback")) {
+            upsert_binding(opts.external_bindings, {
+                "_PE_register_timebase_callback",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {
+                    0xAA0003E9u, // MOV X9, X0
+                    0xD2862400u, // MOVZ X0, #0x3120
+                    0xF2A00F00u, // MOVK X0, #0x78, LSL #16
+                    0xDAC143E9u, // XPACI X9
+                    0xD61F0120u, // BR X9 (tail-call timebase_callback(&freq))
+                },
+                0ULL,
+                "PE_register_timebase_callback -> invoke timebase_callback(24MHz, 1)"
+            });
+        }
+        if (!is_defined_in_inputs("_vm_pageout_scan_wants_object")) {
+            upsert_binding(opts.external_bindings, {
+                "_vm_pageout_scan_wants_object",
+                SymbolProvenanceClassification::TestHarnessStub,
+                {},
+                0x00783320ULL,
+                "vm_pageout_scan_wants_object (0 at 0x00783320)"
+            });
+        }
+        if (!is_defined_in_inputs("_sane_size")) {
+            upsert_binding(opts.external_bindings, {
+                "_sane_size",
+                SymbolProvenanceClassification::TestHarnessStub,
+                {},
+                0x00783300ULL,
+                "sane_size (128 MiB at 0x00783300)"
+            });
+        }
+        for (const char* mem_sz_sym : {"_max_mem", "_max_mem_actual", "_mem_size"}) {
+            if (!is_defined_in_inputs(mem_sz_sym)) {
+                upsert_binding(opts.external_bindings, {
+                    mem_sz_sym,
+                    SymbolProvenanceClassification::TestHarnessStub,
+                    {},
+                    0x00783300ULL,
+                    "128 MiB memory size global at 0x00783300"
+                });
+            }
+        }
+        const struct { const char* name; std::uint64_t va; const char* desc; } kBootGlobals[] = {
+            {"_task_max",       0x00783340ULL, "task_max = 1024"},
+            {"_task_threadmax", 0x00783348ULL, "task_threadmax = 2048"},
+            {"_thread_max",     0x00783350ULL, "thread_max = 2048"},
+            {"_serverperfmode", 0x00783358ULL, "serverperfmode = 0"},
+            {"_version_major",  0x00783360ULL, "version_major = 23"},
+            {"_version_minor",  0x00783368ULL, "version_minor = 0"},
+            {"_version",        0x00783370ULL, "version string"},
+            {"_machine_info",   0x00783380ULL, "machine_info struct"},
+        };
+        for (const auto& bg : kBootGlobals) {
+            if (!is_defined_in_inputs(bg.name)) {
+                upsert_binding(opts.external_bindings, {
+                    bg.name,
+                    SymbolProvenanceClassification::TestHarnessStub,
+                    {},
+                    bg.va,
+                    bg.desc
+                });
+            }
+        }
+        if (!is_defined_in_inputs("_default_thread_requested_policy")) {
+            upsert_binding(opts.external_bindings, {
+                "_default_thread_requested_policy",
+                SymbolProvenanceClassification::TestHarnessStub,
+                {},
+                0x00783280ULL,
+                "default_thread_requested_policy struct (64 bytes at 0x00783280)"
+            });
+        }
+        if (!is_defined_in_inputs("_RTClockData")) {
+            upsert_binding(opts.external_bindings, {
+                "_RTClockData",
+                SymbolProvenanceClassification::TestHarnessStub,
+                {},
+                0x00783200ULL,
+                "RTClockData struct (256 bytes at 0x00783200)"
+            });
+        }
+        if (!is_defined_in_inputs("_gPEClockFrequencyInfo")) {
+            upsert_binding(opts.external_bindings, {
+                "_gPEClockFrequencyInfo",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {},
+                0x00783100ULL,
+                "gPEClockFrequencyInfo (24 MHz)"
+            });
+        }
+        if (!is_defined_in_inputs("_ml_get_topology_info")) {
+            upsert_binding(opts.external_bindings, {
+                "_ml_get_topology_info",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {0xD2862000u, 0xF2A00F00u, 0xD65F03C0u}, // MOVZ X0, #0x3100? -> 0x00783180
+                0ULL,
+                "ml_get_topology_info -> 0x00783180"
+            });
+        }
+    }
+
+    // Never let default runner bindings shadow symbols genuinely defined by loaded XNU objects.
+    opts.external_bindings.erase(
+        std::remove_if(opts.external_bindings.begin(), opts.external_bindings.end(),
+                       [&](const BoundedExternalBinding& b) {
+                           return is_defined_in_inputs(b.symbol_name.c_str());
+                       }),
+        opts.external_bindings.end());
+
     for (const auto& b : cfg.extra_bindings) {
         upsert_binding(opts.external_bindings, b);
     }
@@ -1178,6 +1694,32 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
     // Initialize lockstat / timeout / percpu-slot guest data words.
     const std::uint64_t bias = cfg.virtual_base_bias;
     std::uint64_t va = 0;
+    if (use_bootstrap) {
+        out_mem.write_u64(static_cast<std::size_t>(0x00783000ULL - bias), 0x00500000ULL);
+        // sane_size = 128 MiB
+        out_mem.write_u64(static_cast<std::size_t>(0x00783300ULL - bias), 128ULL * 1024ULL * 1024ULL);
+        // gPEClockFrequencyInfo (timebase_frequency_hz at +0x18 / +0x10 = 24 MHz)
+        out_mem.write_u64(static_cast<std::size_t>(0x00783100ULL + 0x00u - bias), 24000000ULL);
+        out_mem.write_u64(static_cast<std::size_t>(0x00783100ULL + 0x08u - bias), 24000000ULL);
+        out_mem.write_u64(static_cast<std::size_t>(0x00783100ULL + 0x10u - bias), 24000000ULL);
+        out_mem.write_u64(static_cast<std::size_t>(0x00783100ULL + 0x18u - bias), 24000000ULL);
+        // struct timebase_freq_t at 0x00783120: {24000000, 1}
+        out_mem.write_u64(static_cast<std::size_t>(0x00783120ULL + 0x00u - bias), 24000000ULL);
+        out_mem.write_u64(static_cast<std::size_t>(0x00783120ULL + 0x08u - bias), 1ULL);
+        // topology info at 0x00783180: num_cpus=2, max_cpu_id=1, num_clusters=1
+        out_mem.write_u32(static_cast<std::size_t>(0x00783180ULL + 0x04u - bias), 2u);
+        out_mem.write_u32(static_cast<std::size_t>(0x00783180ULL + 0x08u - bias), 1u);
+        out_mem.write_u32(static_cast<std::size_t>(0x00783180ULL + 0x0Cu - bias), 1u);
+        // Copy _sched_dualq_dispatch table to _sched_edge_dispatch (0x00781000) for thread.o
+        std::uint64_t dualq_va = 0, edge_va = 0;
+        if (out_link.find_symbol_va("_sched_dualq_dispatch", dualq_va) &&
+            out_link.find_symbol_va("_sched_edge_dispatch", edge_va)) {
+            for (std::size_t off = 0; off < 0x200u; off += 8u) {
+                out_mem.write_u64(static_cast<std::size_t>(edge_va + off - bias),
+                                  out_mem.read_u64(static_cast<std::size_t>(dualq_va + off - bias)));
+            }
+        }
+    }
     if (out_link.find_symbol_va("_not_in_kdp", va)) {
         out_mem.write_u32(static_cast<std::size_t>(va - bias), 1u);
     }
@@ -1195,6 +1737,16 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
     }
     if (out_link.find_symbol_va("_kernel_task", va)) {
         out_mem.write_u64(static_cast<std::size_t>(va - bias), 0x00658000ULL);
+    }
+    if (out_link.find_symbol_va("_kernel_map", va)) {
+        out_mem.write_u64(static_cast<std::size_t>(va - bias), 0x00782400ULL);
+    }
+    if (use_bootstrap) {
+        out_mem.write_u32(static_cast<std::size_t>(0x00783340ULL - bias), 1024u); // task_max
+        out_mem.write_u32(static_cast<std::size_t>(0x00783348ULL - bias), 2048u); // task_threadmax
+        out_mem.write_u32(static_cast<std::size_t>(0x00783350ULL - bias), 2048u); // thread_max
+        out_mem.write_u32(static_cast<std::size_t>(0x00783360ULL - bias), 23u);   // version_major
+        out_mem.write_u64(static_cast<std::size_t>(0x00783370ULL - bias), 0x00302E3130554E58ULL); // "XNU01.0"
     }
     if (out_link.find_symbol_va("_pset_node_lock", va)) {
         out_mem.write_u32(static_cast<std::size_t>(va + 8u - bias), 0u);

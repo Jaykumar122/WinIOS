@@ -172,4 +172,47 @@ inline constexpr std::uint32_t kKernSuccess             = 0u;
 inline constexpr std::uint32_t kKernInvalidArgument     = 4u;
 inline constexpr std::uint32_t kKernFailure             = 5u;
 
+// C288 compiler-verified timer_call, IPC, VM/pmap & processor/clock constants
+inline constexpr std::size_t kSizeofTimerCall           = 128;
+inline constexpr std::size_t kSizeofIpcObject           = 8;
+inline constexpr std::size_t kSizeofIpcSpace            = 120;
+inline constexpr std::size_t kSizeofIpcEntry            = 24;
+inline constexpr std::size_t kSizeofIpcMqueue           = 32;
+inline constexpr std::size_t kSizeofIpcPort             = 144;
+inline constexpr std::size_t kSizeofIpcKmsg             = 80;
+inline constexpr std::size_t kSizeofVmMap               = 160;
+inline constexpr std::size_t kSizeofVmMapEntry          = 80;
+inline constexpr std::size_t kSizeofVmObject            = 224;
+inline constexpr std::size_t kSizeofPmap                = 224;
+
+inline constexpr std::size_t kProcessorStartingPri      = 80;
+inline constexpr std::size_t kProcessorQuantumEnd       = 88;
+inline constexpr std::size_t kProcessorLastDispatch     = 96;
+inline constexpr std::size_t kProcessorDeadline         = 112;
+inline constexpr std::size_t kProcessorSelf             = 1408;
+inline constexpr std::size_t kPsetNode                  = 15664;
+inline constexpr std::size_t kCpuDataActiveStack        = 48;
+inline constexpr std::size_t kCpuDataRtcPop             = 256;
+
+inline constexpr std::size_t kIpcObjectBits             = 0;
+inline constexpr std::size_t kIpcObjectReferences       = 4;
+inline constexpr std::size_t kIpcSpaceLock              = 0;
+inline constexpr std::size_t kIpcSpaceBits              = 16;
+inline constexpr std::size_t kIpcSpaceTable             = 32;
+inline constexpr std::size_t kIpcPortObject             = 0;
+inline constexpr std::size_t kIpcPortMessages           = 32;
+inline constexpr std::size_t kIpcPortMscount            = 124;
+inline constexpr std::size_t kIpcPortSrights            = 128;
+inline constexpr std::size_t kIpcMqueueMsgcount         = 16;
+inline constexpr std::size_t kIpcMqueueQlimit           = 18;
+
+inline constexpr std::size_t kPmapTte                   = 0;
+inline constexpr std::size_t kPmapTtep                  = 8;
+inline constexpr std::size_t kPmapMin                   = 16;
+inline constexpr std::size_t kPmapMax                   = 24;
+inline constexpr std::size_t kPmapRefCount              = 184;
+inline constexpr std::size_t kPmapHwAsid                = 196;
+inline constexpr std::size_t kArmPgShift                = 14;
+inline constexpr std::size_t kArmPgBytes                = 16384;
+
 } // namespace winios::kernel::xnu_abi

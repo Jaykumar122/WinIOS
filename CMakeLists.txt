@@ -8827,6 +8827,30 @@ target_link_libraries(stage287_smp_replay_adversarial_tests PRIVATE winios_core)
 winios_set_warnings(stage287_smp_replay_adversarial_tests)
 add_test(NAME stage287_smp_replay_adversarial_tests COMMAND stage287_smp_replay_adversarial_tests)
 
+add_executable(stage288_proc_sched_timer_clock_tests
+    tests/unit/stage288_proc_sched_timer_clock_tests.cpp
+)
+target_include_directories(stage288_proc_sched_timer_clock_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage288_proc_sched_timer_clock_tests PRIVATE winios_core)
+winios_set_warnings(stage288_proc_sched_timer_clock_tests)
+add_test(NAME stage288_proc_sched_timer_clock_tests COMMAND stage288_proc_sched_timer_clock_tests)
+
+add_executable(stage288_ipc_vm_pmap_bootstrap_tests
+    tests/unit/stage288_ipc_vm_pmap_bootstrap_tests.cpp
+)
+target_include_directories(stage288_ipc_vm_pmap_bootstrap_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage288_ipc_vm_pmap_bootstrap_tests PRIVATE winios_core)
+winios_set_warnings(stage288_ipc_vm_pmap_bootstrap_tests)
+add_test(NAME stage288_ipc_vm_pmap_bootstrap_tests COMMAND stage288_ipc_vm_pmap_bootstrap_tests)
+
+add_executable(stage288_smp_replay_adversarial_tests
+    tests/unit/stage288_smp_replay_adversarial_tests.cpp
+)
+target_include_directories(stage288_smp_replay_adversarial_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage288_smp_replay_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage288_smp_replay_adversarial_tests)
+add_test(NAME stage288_smp_replay_adversarial_tests COMMAND stage288_smp_replay_adversarial_tests)
+
 
 
 
