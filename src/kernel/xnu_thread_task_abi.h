@@ -215,4 +215,17 @@ inline constexpr std::size_t kPmapHwAsid                = 196;
 inline constexpr std::size_t kArmPgShift                = 14;
 inline constexpr std::size_t kArmPgBytes                = 16384;
 
+// Campaign 289: Physical-memory, VM map/submap, pmap & linker-set ABI constants
+inline constexpr std::size_t kVmMapSize                 = 160;
+inline constexpr std::size_t kVmMapEntrySize            = 80;
+inline constexpr std::size_t kVmMapLinksSize            = 32;
+inline constexpr std::size_t kStartupEntrySize          = 24;
+inline constexpr std::uint64_t kC289PhysPoolStateVa     = 0x00783400ULL;
+inline constexpr std::uint64_t kC289KernelPmapVa        = 0x00783500ULL;
+inline constexpr std::uint64_t kC289KernelL3TableVa     = 0x00784000ULL;
+inline constexpr std::uint64_t kC289DefaultPhysStartPn  = 0x200ULL; // 0x00800000
+inline constexpr std::uint64_t kC289DefaultPhysEndPn    = 0x300ULL; // 0x00C00000 (256 x 16 KiB pages)
+inline constexpr std::uint64_t kC289DefaultVspaceStart  = 0x00C00000ULL;
+inline constexpr std::uint64_t kC289DefaultVspaceEnd    = 0x00F00000ULL;
+
 } // namespace winios::kernel::xnu_abi

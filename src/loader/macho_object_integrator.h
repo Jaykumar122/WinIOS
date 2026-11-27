@@ -252,6 +252,7 @@ struct MachOMultiObjectOptions {
     // If true, synthesize section$start$/section$end$/segment$start$/segment$end$ symbols
     // from placed staged sections when referenced as undefined externals.
     bool synthesize_section_boundary_symbols{true};
+    bool group_bootdata_init_entry_set{false};
 };
 
 struct MachOMultiObjectLinkResult {

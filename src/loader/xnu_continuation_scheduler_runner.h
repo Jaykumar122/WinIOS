@@ -23,6 +23,7 @@ struct XnuRunnerConfig {
     bool          use_genuine_dualq_and_waitq{false};
     bool          use_genuine_termination_and_ipi{false};
     bool          use_genuine_bootstrap_and_subsystems{false};
+    bool          use_genuine_c289_vm_pmap_closure{false};
 };
 
 struct XnuStepExecutionReport {

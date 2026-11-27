@@ -1399,6 +1399,14 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
         return 0x3u; // R | W (__DATA, __BOOTDATA, zerofill)
     };
 
+    // Keep original (oi, si) placement order for all sections except linker-set
+    // (__BOOTDATA,__init_entry_set), which must be contiguous across all objects.
+    struct PlacementRef {
+        std::size_t oi = 0;
+        std::size_t si = 0;
+    };
+    std::vector<PlacementRef> placement_order;
+    std::vector<PlacementRef> init_entry_refs;
     for (std::size_t oi = 0; oi < inputs.size(); ++oi) {
         const auto& parsed = inputs[oi].parsed;
         sec_map[oi].resize(parsed.sections.size());
@@ -1407,47 +1415,60 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
             if (sec.is_debug || (sec.segname == "__TEXT" && sec.sectname == "__eh_frame") || sec.size == 0u) {
                 continue;
             }
-            const std::uint32_t prot = classify_vm_prot(sec);
-            const std::uint64_t align_shift = (sec.align_log2 > 14u) ? 14u : sec.align_log2;
-            const std::uint64_t sec_align = (std::uint64_t{1} << align_shift) < 4u ? 4u : (std::uint64_t{1} << align_shift);
+            if (opts.group_bootdata_init_entry_set &&
+                sec.segname == "__BOOTDATA" && sec.sectname == "__init_entry_set") {
+                init_entry_refs.push_back({oi, si});
+            } else {
+                placement_order.push_back({oi, si});
+            }
+        }
+    }
+    placement_order.insert(placement_order.end(), init_entry_refs.begin(), init_entry_refs.end());
 
-            std::uint64_t& cursor = (prot == 0x5u) ? text_cursor
-                                  : (prot == 0x1u) ? rodata_cursor
-                                                   : data_cursor;
-            const std::uint64_t aligned_va = align_up_u64(cursor, sec_align);
-            std::uint64_t next_end = 0;
-            if (!checked_add_u64(aligned_va, sec.size, next_end)) {
-                out.status = ObjectIntegrationStatus::IntegerOverflow;
-                out.error_message = "Section size overflow placing " + sec.segname + "," + sec.sectname;
+    for (const auto& ref : placement_order) {
+        const std::size_t oi = ref.oi;
+        const std::size_t si = ref.si;
+        const auto& sec = inputs[oi].parsed.sections[si];
+        const std::uint32_t prot = classify_vm_prot(sec);
+        const std::uint64_t align_shift = (sec.align_log2 > 14u) ? 14u : sec.align_log2;
+        const std::uint64_t sec_align = (std::uint64_t{1} << align_shift) < 4u ? 4u : (std::uint64_t{1} << align_shift);
+
+        std::uint64_t& cursor = (prot == 0x5u) ? text_cursor
+                              : (prot == 0x1u) ? rodata_cursor
+                                               : data_cursor;
+        const std::uint64_t aligned_va = align_up_u64(cursor, sec_align);
+        std::uint64_t next_end = 0;
+        if (!checked_add_u64(aligned_va, sec.size, next_end)) {
+            out.status = ObjectIntegrationStatus::IntegerOverflow;
+            out.error_message = "Section size overflow placing " + sec.segname + "," + sec.sectname;
+            return out;
+        }
+        cursor = next_end;
+
+        MachOStagedSection staged;
+        staged.object_label = inputs[oi].source_label;
+        staged.segname      = sec.segname;
+        staged.sectname     = sec.sectname;
+        staged.va           = aligned_va;
+        staged.size         = sec.size;
+        staged.vm_prot      = prot;
+        staged.is_zerofill  = sec.is_zerofill;
+        if (sec.is_zerofill) {
+            constexpr std::uint64_t kMaxZerofillBytes = 0x04000000ULL; // 64 MiB safety cap
+            if (sec.size > kMaxZerofillBytes) {
+                out.status = ObjectIntegrationStatus::MemoryBoundsExceeded;
+                out.error_message = "Zerofill section exceeds 64 MiB bounded limit: " + sec.sectname;
                 return out;
             }
-            cursor = next_end;
-
-            MachOStagedSection staged;
-            staged.object_label = inputs[oi].source_label;
-            staged.segname      = sec.segname;
-            staged.sectname     = sec.sectname;
-            staged.va           = aligned_va;
-            staged.size         = sec.size;
-            staged.vm_prot      = prot;
-            staged.is_zerofill  = sec.is_zerofill;
-            if (sec.is_zerofill) {
-                constexpr std::uint64_t kMaxZerofillBytes = 0x04000000ULL; // 64 MiB safety cap
-                if (sec.size > kMaxZerofillBytes) {
-                    out.status = ObjectIntegrationStatus::MemoryBoundsExceeded;
-                    out.error_message = "Zerofill section exceeds 64 MiB bounded limit: " + sec.sectname;
-                    return out;
-                }
-                staged.bytes.assign(static_cast<std::size_t>(sec.size), 0u);
-            } else {
-                staged.bytes = sec.bytes;
-            }
-
-            sec_map[oi][si].placed     = true;
-            sec_map[oi][si].staged_idx = out.staged_sections.size();
-            sec_map[oi][si].va         = aligned_va;
-            out.staged_sections.push_back(std::move(staged));
+            staged.bytes.assign(static_cast<std::size_t>(sec.size), 0u);
+        } else {
+            staged.bytes = sec.bytes;
         }
+
+        sec_map[oi][si].placed     = true;
+        sec_map[oi][si].staged_idx = out.staged_sections.size();
+        sec_map[oi][si].va         = aligned_va;
+        out.staged_sections.push_back(std::move(staged));
     }
 
     if (text_cursor == opts.text_base_va) {

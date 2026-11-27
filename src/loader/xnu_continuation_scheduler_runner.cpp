@@ -1,5 +1,7 @@
 #include "loader/xnu_continuation_scheduler_runner.h"
 
+#include "kernel/xnu_thread_task_abi.h"
+
 #include <algorithm>
 #include <filesystem>
 #include <map>
@@ -27,7 +29,8 @@ bool XnuContinuationSchedulerRunner::load_and_stage_default_xnu_set(
     ::Memory& out_mem,
     std::string& out_error) {
 
-    const bool use_bootstrap = cfg.use_genuine_bootstrap_and_subsystems;
+    const bool use_c289 = cfg.use_genuine_c289_vm_pmap_closure;
+    const bool use_bootstrap = cfg.use_genuine_bootstrap_and_subsystems || use_c289;
     const bool use_term_ipi = cfg.use_genuine_termination_and_ipi || use_bootstrap;
     const bool use_dualq_waitq = cfg.use_genuine_dualq_and_waitq || use_term_ipi;
 
@@ -92,6 +95,7 @@ bool XnuContinuationSchedulerRunner::load_and_stage_default_xnu_set(
     opts.require_all_relocations_resolved = false;
     opts.enable_authenticated_pointer_signing = use_dualq_waitq;
     opts.authenticated_pointer_keys = cfg.pac_keys;
+    opts.group_bootdata_init_entry_set = use_c289;
 
     // _get_preemption_level: 2-instruction architectural accessor (locks_arm.c blocked by __builtin_xnu_type_summary)
     //   MRS X0, TPIDR_EL1     (0xD538D080)
@@ -151,7 +155,8 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
     ::Memory& out_mem,
     std::string& out_error) {
 
-    const bool use_bootstrap = cfg.use_genuine_bootstrap_and_subsystems;
+    const bool use_c289 = cfg.use_genuine_c289_vm_pmap_closure;
+    const bool use_bootstrap = cfg.use_genuine_bootstrap_and_subsystems || use_c289;
     const bool use_term_ipi = cfg.use_genuine_termination_and_ipi || use_bootstrap;
     const bool use_dualq_waitq = cfg.use_genuine_dualq_and_waitq || use_term_ipi;
 
@@ -249,6 +254,22 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
             specs.push_back({entry[0], find_xnu_artifact({abs_p.c_str(), rel_p.c_str()}), true});
         }
     }
+    if (use_c289) {
+        const char* const c289_objs[][2] = {
+            {"xnu-10002.1.13/osfmk/vm/vm_purgeable.o", "osfmk_vm_purgeable.o"},
+            {"xnu-10002.1.13/osfmk/vm/vm_map_store.o", "osfmk_vm_map_store.o"},
+            {"xnu-10002.1.13/osfmk/vm/vm_map_store_ll.o", "osfmk_vm_map_store_ll.o"},
+            {"xnu-10002.1.13/osfmk/vm/vm_map_store_rb.o", "osfmk_vm_map_store_rb.o"},
+            {"xnu-10002.1.13/bsd/kern/qsort.o", "bsd_kern_qsort.o"},
+            {"xnu-10002.1.13/osfmk/arm/pmap/pmap_ppl_interface.o", "osfmk_arm_pmap_ppl_interface.o"},
+            {"xnu-10002.1.13/osfmk/arm/pmap/pmap_data.o", "osfmk_arm_pmap_data.o"},
+        };
+        for (const auto& entry : c289_objs) {
+            const std::string abs_p = std::string("D:/WinISO26/xnu_probe_isolated/gen_build/C289_BOOTSTRAP/") + entry[1];
+            const std::string rel_p = std::string("../../xnu_probe_isolated/gen_build/C289_BOOTSTRAP/") + entry[1];
+            specs.push_back({entry[0], find_xnu_artifact({abs_p.c_str(), rel_p.c_str()}), true});
+        }
+    }
 
     std::vector<MachOObjectInput> inputs;
     inputs.reserve(specs.size());
@@ -277,6 +298,7 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
     opts.require_all_relocations_resolved = false;
     opts.enable_authenticated_pointer_signing = use_dualq_waitq;
     opts.authenticated_pointer_keys = cfg.pac_keys;
+    opts.group_bootdata_init_entry_set = use_c289;
 
     // Default scratch data VAs for lockstat/timeout/percpu-slot bindings (overridable via cfg.extra_bindings).
     constexpr std::uint64_t kNotInKdpVa            = 0x00782000ULL;
@@ -1238,6 +1260,7 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
             "_vm_retire_boot_pages", "_ml_get_booter_memory_size", "_bsd_scale_setup",
             "_ipc_mqueue_init", "_ipc_mqueue_changed", "_ipc_mqueue_destroy_locked",
             "_vm_tag_init", "_zone_bootstrap", "_vm_fault_init",
+            "_pmap_virtual_region", "_patch_low_glo_vm_page_info", "_fillPage", "_vm_pressure_response",
             "_kdebug_trace", "_kernel_debug_string_early", "_early_random",
             "_ipc_host_init", "_ux_handler_init", "_arcade_init",
             "__Z31vm_map_kernel_flags_set_vmflagsP21vm_map_kernel_flags_tit",
@@ -1568,6 +1591,143 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
                 });
             }
         }
+        if (use_c289) {
+            upsert_binding(opts.external_bindings, {
+                "__Z31vm_map_kernel_flags_set_vmflagsP21vm_map_kernel_flags_tit",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {
+                    0x52000021u, // EOR W1, W1, #1 (VM_FLAGS_FIXED <-> VM_FLAGS_ANYWHERE)
+                    0xF9400009u, // LDR X9, [X0]
+                    0xB3405C29u, // BFI X9, X1, #0, #24
+                    0xB3682C49u, // BFI X9, X2, #24, #12
+                    0xF9000009u, // STR X9, [X0]
+                    0xD65F03C0u, // RET
+                },
+                0ULL,
+                "vm_map_kernel_flags_set_vmflags(vmk_flags, vm_flags, vm_tag)"
+            });
+            upsert_binding(opts.external_bindings, {
+                "_vm_debug_events",
+                SymbolProvenanceClassification::TestHarnessStub,
+                {},
+                0x00783328ULL,
+                "vm_debug_events = 0"
+            });
+            const struct { const char* name; std::uint64_t va; const char* desc; } kC289VmGlobals[] = {
+                {"_vm_global_user_wire_limit",          0x007833A0ULL, "vm_global_user_wire_limit"},
+                {"_vm_per_task_user_wire_limit",        0x007833A8ULL, "vm_per_task_user_wire_limit"},
+                {"_vm_add_wire_count_over_global_limit",0x007833B0ULL, "vm_add_wire_count_over_global_limit"},
+                {"_vm_add_wire_count_over_user_limit",  0x007833B8ULL, "vm_add_wire_count_over_user_limit"},
+            };
+            for (const auto& vg : kC289VmGlobals) {
+                if (!is_defined_in_inputs(vg.name)) {
+                    upsert_binding(opts.external_bindings, {
+                        vg.name,
+                        SymbolProvenanceClassification::TestHarnessStub,
+                        {},
+                        vg.va,
+                        vg.desc
+                    });
+                }
+            }
+            upsert_binding(opts.external_bindings, {
+                "_kernel_pmap",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {},
+                winios::kernel::xnu_abi::kC289KernelPmapVa,
+                "kernel_pmap pointer (points to kernel_pmap_store at +8)"
+            });
+            upsert_binding(opts.external_bindings, {
+                "_BootArgs",
+                SymbolProvenanceClassification::TestHarnessStub,
+                {},
+                0x00783580ULL,
+                "BootArgs pointer (points to boot_args struct at 0x00783590)"
+            });
+            const std::vector<std::uint32_t> pmap_free_insns = {
+                0xD2868009u, // MOVZ X9, #0x3400
+                0xF2A00F09u, // MOVK X9, #0x78, LSL #16
+                0xF940012Au, // LDR X10, [X9, #0]
+                0xF940052Bu, // LDR X11, [X9, #8]
+                0x4B0A0160u, // SUB W0, W11, W10
+                0xD65F03C0u, // RET
+            };
+            upsert_binding(opts.external_bindings, {
+                "_pmap_free_pages",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                pmap_free_insns,
+                0ULL,
+                "Architectural 16 KiB pmap_free_pages() from guest pool"
+            });
+            upsert_binding(opts.external_bindings, {
+                "_pmap_free_pages_span",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                pmap_free_insns,
+                0ULL,
+                "Architectural 16 KiB pmap_free_pages_span() from guest pool"
+            });
+            upsert_binding(opts.external_bindings, {
+                "_pmap_virtual_space",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {
+                    0xD2868009u, // MOVZ X9, #0x3400
+                    0xF2A00F09u, // MOVK X9, #0x78, LSL #16
+                    0xF940092Au, // LDR X10, [X9, #0x10]
+                    0xF9400D2Bu, // LDR X11, [X9, #0x18]
+                    0xF900000Au, // STR X10, [X0]
+                    0xF900002Bu, // STR X11, [X1]
+                    0xD65F03C0u, // RET
+                },
+                0ULL,
+                "Architectural 16 KiB pmap_virtual_space(startp, endp)"
+            });
+            const std::vector<std::uint32_t> pmap_next_insns = {
+                0xD2868009u, // MOVZ X9, #0x3400
+                0xF2A00F09u, // MOVK X9, #0x78, LSL #16
+                0xF940012Au, // LDR X10, [X9, #0]
+                0xF940052Bu, // LDR X11, [X9, #8]
+                0xEB0B015Fu, // CMP X10, X11
+                0x540000C2u, // B.HS +24 (skip 6 insns to MOVZ W0, #0)
+                0xB900000Au, // STR W10, [X0]
+                0x9100054Au, // ADD X10, X10, #1
+                0xF900012Au, // STR X10, [X9, #0]
+                0x52800020u, // MOVZ W0, #1
+                0xD65F03C0u, // RET
+                0x52800000u, // MOVZ W0, #0
+                0xD65F03C0u, // RET
+            };
+            upsert_binding(opts.external_bindings, {
+                "_pmap_next_page",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                pmap_next_insns,
+                0ULL,
+                "Architectural 16 KiB pmap_next_page(pn)"
+            });
+            upsert_binding(opts.external_bindings, {
+                "_pmap_next_page_hi",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                pmap_next_insns,
+                0ULL,
+                "Architectural 16 KiB pmap_next_page_hi(pn, might_free)"
+            });
+            upsert_binding(opts.external_bindings, {
+                "_pmap_enter",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {
+                    0xD34E6029u, // UBFX X9, X1, #14, #11
+                    0xD288000Au, // MOVZ X10, #0x4000
+                    0xF2A00F0Au, // MOVK X10, #0x78, LSL #16
+                    0xD372C44Bu, // LSL X11, X2, #14
+                    0xD280E06Cu, // MOVZ X12, #0x703 (valid 16 KiB L3 page, AF=1, SH=3, EL1 RW)
+                    0xAA0C016Bu, // ORR X11, X11, X12
+                    0xF829794Bu, // STR X11, [X10, X9, LSL #3]
+                    0x52800000u, // MOVZ W0, #0 (KERN_SUCCESS)
+                    0xD65F03C0u, // RET
+                },
+                0ULL,
+                "Architectural 16 KiB pmap_enter -> L3 PTE in guest translation table"
+            });
+        }
         if (!is_defined_in_inputs("_default_thread_requested_policy")) {
             upsert_binding(opts.external_bindings, {
                 "_default_thread_requested_policy",
@@ -1747,6 +1907,26 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
         out_mem.write_u32(static_cast<std::size_t>(0x00783350ULL - bias), 2048u); // thread_max
         out_mem.write_u32(static_cast<std::size_t>(0x00783360ULL - bias), 23u);   // version_major
         out_mem.write_u64(static_cast<std::size_t>(0x00783370ULL - bias), 0x00302E3130554E58ULL); // "XNU01.0"
+    }
+    if (use_c289) {
+        using namespace winios::kernel::xnu_abi;
+        out_mem.write_u64(static_cast<std::size_t>(kC289PhysPoolStateVa + 0x00ULL - bias), kC289DefaultPhysStartPn);
+        out_mem.write_u64(static_cast<std::size_t>(kC289PhysPoolStateVa + 0x08ULL - bias), kC289DefaultPhysEndPn);
+        out_mem.write_u64(static_cast<std::size_t>(kC289PhysPoolStateVa + 0x10ULL - bias), kC289DefaultVspaceStart);
+        out_mem.write_u64(static_cast<std::size_t>(kC289PhysPoolStateVa + 0x18ULL - bias), kC289DefaultVspaceEnd);
+        const std::uint64_t pmap_store_va = kC289KernelPmapVa + 8ULL;
+        out_mem.write_u64(static_cast<std::size_t>(kC289KernelPmapVa - bias), pmap_store_va);
+        out_mem.write_u64(static_cast<std::size_t>(pmap_store_va + kPmapTte - bias), kC289KernelL3TableVa);
+        out_mem.write_u64(static_cast<std::size_t>(pmap_store_va + kPmapTtep - bias), kC289KernelL3TableVa);
+        out_mem.write_u64(static_cast<std::size_t>(pmap_store_va + kPmapMin - bias), kC289DefaultVspaceStart);
+        out_mem.write_u64(static_cast<std::size_t>(pmap_store_va + kPmapMax - bias), kC289DefaultVspaceEnd);
+        out_mem.write_u32(static_cast<std::size_t>(pmap_store_va + kPmapRefCount - bias), 1u);
+        // BootArgs pointer at 0x00783580 -> boot_args struct at 0x00783590
+        out_mem.write_u64(static_cast<std::size_t>(0x00783580ULL - bias), 0x00783590ULL);
+        out_mem.write_u16(static_cast<std::size_t>(0x00783590ULL + 0x00ULL - bias), 1u); // Revision
+        out_mem.write_u16(static_cast<std::size_t>(0x00783590ULL + 0x02ULL - bias), 2u); // Version
+        out_mem.write_u64(static_cast<std::size_t>(0x00783590ULL + 0x18ULL - bias), 0x08000000ULL); // memSize = 128 MiB
+        out_mem.write_u64(static_cast<std::size_t>(0x00783590ULL + 0x20ULL - bias), 0x00800000ULL); // topOfKernelData
     }
     if (out_link.find_symbol_va("_pset_node_lock", va)) {
         out_mem.write_u32(static_cast<std::size_t>(va + 8u - bias), 0u);

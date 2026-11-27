@@ -8851,6 +8851,30 @@ target_link_libraries(stage288_smp_replay_adversarial_tests PRIVATE winios_core)
 winios_set_warnings(stage288_smp_replay_adversarial_tests)
 add_test(NAME stage288_smp_replay_adversarial_tests COMMAND stage288_smp_replay_adversarial_tests)
 
+add_executable(stage289_physmem_page_pmap_tests
+    tests/unit/stage289_physmem_page_pmap_tests.cpp
+)
+target_include_directories(stage289_physmem_page_pmap_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage289_physmem_page_pmap_tests PRIVATE winios_core)
+winios_set_warnings(stage289_physmem_page_pmap_tests)
+add_test(NAME stage289_physmem_page_pmap_tests COMMAND stage289_physmem_page_pmap_tests)
+
+add_executable(stage289_vm_map_submap_bootstrap_tests
+    tests/unit/stage289_vm_map_submap_bootstrap_tests.cpp
+)
+target_include_directories(stage289_vm_map_submap_bootstrap_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage289_vm_map_submap_bootstrap_tests PRIVATE winios_core)
+winios_set_warnings(stage289_vm_map_submap_bootstrap_tests)
+add_test(NAME stage289_vm_map_submap_bootstrap_tests COMMAND stage289_vm_map_submap_bootstrap_tests)
+
+add_executable(stage289_smp_init_adversarial_tests
+    tests/unit/stage289_smp_init_adversarial_tests.cpp
+)
+target_include_directories(stage289_smp_init_adversarial_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage289_smp_init_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage289_smp_init_adversarial_tests)
+add_test(NAME stage289_smp_init_adversarial_tests COMMAND stage289_smp_init_adversarial_tests)
+
 
 
 
