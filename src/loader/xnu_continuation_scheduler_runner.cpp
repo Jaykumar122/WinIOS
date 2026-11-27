@@ -27,6 +27,8 @@ bool XnuContinuationSchedulerRunner::load_and_stage_default_xnu_set(
     ::Memory& out_mem,
     std::string& out_error) {
 
+    const bool use_dualq_waitq = cfg.use_genuine_dualq_and_waitq || cfg.use_genuine_termination_and_ipi;
+
     struct ObjSpec {
         const char* label;
         fs::path path;
@@ -86,7 +88,7 @@ bool XnuContinuationSchedulerRunner::load_and_stage_default_xnu_set(
     opts.stub_base_va      = cfg.stub_base_va;
     opts.virtual_base_bias = cfg.virtual_base_bias;
     opts.require_all_relocations_resolved = false;
-    opts.enable_authenticated_pointer_signing = cfg.use_genuine_dualq_and_waitq;
+    opts.enable_authenticated_pointer_signing = use_dualq_waitq;
     opts.authenticated_pointer_keys = cfg.pac_keys;
 
     // _get_preemption_level: 2-instruction architectural accessor (locks_arm.c blocked by __builtin_xnu_type_summary)
@@ -147,6 +149,8 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
     ::Memory& out_mem,
     std::string& out_error) {
 
+    const bool use_dualq_waitq = cfg.use_genuine_dualq_and_waitq || cfg.use_genuine_termination_and_ipi;
+
     struct ObjSpec {
         const char* label;
         fs::path path;
@@ -181,7 +185,7 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
          find_xnu_artifact({"D:/WinISO26/xnu_probe_isolated/gen_build/C283_MIG_AND_DEPS/compiled_objs/osfmk_kern_thread_act.o",
                             "../../xnu_probe_isolated/gen_build/C283_MIG_AND_DEPS/compiled_objs/osfmk_kern_thread_act.o"}), true},
         {"xnu-10002.1.13/osfmk/kern/sched_prim.o",
-         cfg.use_genuine_dualq_and_waitq
+         use_dualq_waitq
              ? find_xnu_artifact({"D:/WinISO26/xnu_probe_isolated/gen_build/C286_WAITQ_RUNQ/osfmk_kern_sched_prim_dualq.o",
                                   "../../xnu_probe_isolated/gen_build/C286_WAITQ_RUNQ/osfmk_kern_sched_prim_dualq.o"})
              : find_xnu_artifact({"D:/WinISO26/xnu_probe_isolated/gen_build/C283_MIG_AND_DEPS/compiled_objs/osfmk_kern_sched_prim.o",
@@ -203,13 +207,18 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
          find_xnu_artifact({"D:/WinISO26/xnu_probe_isolated/gen_build/C283_MIG_AND_DEPS/compiled_objs/osfmk_kern_bsd_kern.o",
                             "../../xnu_probe_isolated/gen_build/C283_MIG_AND_DEPS/compiled_objs/osfmk_kern_bsd_kern.o"}), false},
     };
-    if (cfg.use_genuine_dualq_and_waitq) {
+    if (use_dualq_waitq) {
         specs.push_back({"xnu-10002.1.13/osfmk/kern/waitq.o",
                          find_xnu_artifact({"D:/WinISO26/xnu_probe_isolated/gen_build/C286_WAITQ_RUNQ/osfmk_kern_waitq.o",
                                             "../../xnu_probe_isolated/gen_build/C286_WAITQ_RUNQ/osfmk_kern_waitq.o"}), true});
         specs.push_back({"xnu-10002.1.13/osfmk/kern/turnstile.o",
                          find_xnu_artifact({"D:/WinISO26/xnu_probe_isolated/gen_build/C283_MIG_AND_DEPS/compiled_objs/osfmk_kern_turnstile.o",
                                             "../../xnu_probe_isolated/gen_build/C283_MIG_AND_DEPS/compiled_objs/osfmk_kern_turnstile.o"}), true});
+    }
+    if (cfg.use_genuine_termination_and_ipi) {
+        specs.push_back({"xnu-10002.1.13/osfmk/kern/thread.o",
+                         find_xnu_artifact({"D:/WinISO26/xnu_probe_isolated/gen_build/C287_TERM_IPI/osfmk_kern_thread.o",
+                                            "../../xnu_probe_isolated/gen_build/C287_TERM_IPI/osfmk_kern_thread.o"}), true});
     }
 
     std::vector<MachOObjectInput> inputs;
@@ -237,7 +246,7 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
     opts.stub_base_va      = cfg.stub_base_va;
     opts.virtual_base_bias = cfg.virtual_base_bias;
     opts.require_all_relocations_resolved = false;
-    opts.enable_authenticated_pointer_signing = cfg.use_genuine_dualq_and_waitq;
+    opts.enable_authenticated_pointer_signing = use_dualq_waitq;
     opts.authenticated_pointer_keys = cfg.pac_keys;
 
     // Default scratch data VAs for lockstat/timeout/percpu-slot bindings (overridable via cfg.extra_bindings).
@@ -657,14 +666,261 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
             "Bounded sched_edge_shared_rsrc_runnable_load -> 0 (dualq mode)"
         });
     }
-    if (cfg.use_genuine_dualq_and_waitq && !is_defined_in_inputs("_thread_group_uses_immediate_ipi")) {
+    if (use_dualq_waitq && !is_defined_in_inputs("_thread_group_uses_immediate_ipi")) {
         upsert_binding(opts.external_bindings, {
             "_thread_group_uses_immediate_ipi",
             SymbolProvenanceClassification::WinIOSArchitectural,
-            {0xD2800000u, 0xD65F03C0u}, // MOVZ X0, #0; RET (standard cause_ast_check)
+            {cfg.use_genuine_termination_and_ipi ? 0xD2800020u : 0xD2800000u, 0xD65F03C0u},
             0ULL,
-            "thread_group_uses_immediate_ipi = false"
+            cfg.use_genuine_termination_and_ipi
+                ? "thread_group_uses_immediate_ipi = true (SCHED_IPI_IMMEDIATE -> cause_ast_check -> cpu_signal)"
+                : "thread_group_uses_immediate_ipi = false"
         });
+    }
+    if (cfg.use_genuine_termination_and_ipi) {
+        if (!is_defined_in_inputs("_PE_cpu_signal")) {
+            upsert_binding(opts.external_bindings, {
+                "_PE_cpu_signal",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {
+                    0xD2800022u, // MOVZ X2, #1
+                    0x9AC12042u, // LSLV X2, X2, X1 (TargetList = 1 << target_cpu)
+                    0xD518CBA2u, // MSR ICC_SGI1R_EL1, X2 (SGI 0 to target_cpu)
+                    0xD5033FDFu, // ISB
+                    0xD65F03C0u, // RET
+                },
+                0ULL,
+                "Architectural GICv3 SGI emission via ICC_SGI1R_EL1"
+            });
+        }
+        if (!is_defined_in_inputs("_PE_cpu_signal_deferred")) {
+            upsert_binding(opts.external_bindings, {
+                "_PE_cpu_signal_deferred",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {0xD2800022u, 0x9AC12042u, 0xD518CBA2u, 0xD5033FDFu, 0xD65F03C0u},
+                0ULL,
+                "Architectural GICv3 deferred SGI emission via ICC_SGI1R_EL1"
+            });
+        }
+        if (!is_defined_in_inputs("_PE_cpu_signal_cancel")) {
+            upsert_binding(opts.external_bindings, {
+                "_PE_cpu_signal_cancel",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {0xD65F03C0u},
+                0ULL,
+                "Architectural PE_cpu_signal_cancel no-op"
+            });
+        }
+        if (!is_defined_in_inputs("_gFastIPI")) {
+            upsert_binding(opts.external_bindings, {
+                "_gFastIPI",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {},
+                0x00782190ULL,
+                "gFastIPI = 0 (use GICv3 PE_cpu_signal)"
+            });
+        }
+        if (!is_defined_in_inputs("_current_percpu_base")) {
+            upsert_binding(opts.external_bindings, {
+                "_current_percpu_base",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {
+                    0xD538D080u, // MRS X0, TPIDR_EL1
+                    0xB40000A0u, // CBZ X0, +20 (ret 0)
+                    0xF940DC00u, // LDR X0, [X0, #440] (machine.CpuDatap)
+                    0xB4000060u, // CBZ X0, +12 (ret 0)
+                    0xB9400000u, // LDR W0, [X0] (cpu_number)
+                    0xD374CC00u, // LSL X0, X0, #12 (cpu_number * 0x1000)
+                    0xD65F03C0u, // RET
+                },
+                0ULL,
+                "Per-CPU base = current_thread()->CpuDatap->cpu_number * 0x1000"
+            });
+        }
+        if (!is_defined_in_inputs("_lck_mtx_lock")) {
+            upsert_binding(opts.external_bindings, {
+                "_lck_mtx_lock",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {
+                    0xD538D082u, // MRS X2, TPIDR_EL1
+                    0xB2400042u, // ORR X2, X2, #1
+                    0xC85FFC01u, // LDAXR X1, [X0]
+                    0xB5FFFFE1u, // CBNZ X1, .-4
+                    0xC803FC02u, // STLXR W3, X2, [X0]
+                    0x35FFFFA3u, // CBNZ W3, .-12
+                    0xD65F03C0u, // RET
+                },
+                0ULL,
+                "Atomic LDAXR/STLXR mutex acquire"
+            });
+        }
+        if (!is_defined_in_inputs("_lck_mtx_unlock")) {
+            upsert_binding(opts.external_bindings, {
+                "_lck_mtx_unlock",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {
+                    0xC89FFC1Fu, // STLR XZR, [X0]
+                    0xD65F03C0u, // RET
+                },
+                0ULL,
+                "Atomic STLR mutex release"
+            });
+        }
+        if (!is_defined_in_inputs("_lck_mtx_destroy")) {
+            upsert_binding(opts.external_bindings, {
+                "_lck_mtx_destroy",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {
+                    0x529FFFE1u, // MOVZ W1, #0xFFFF
+                    0xF9000001u, // STR X1, [X0]
+                    0xD65F03C0u, // RET
+                },
+                0ULL,
+                "Mutex destroy sentinel"
+            });
+        }
+        if (!is_defined_in_inputs("_lck_mtx_assert")) {
+            upsert_binding(opts.external_bindings, {
+                "_lck_mtx_assert",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {0xD65F03C0u},
+                0ULL,
+                "Mutex assert"
+            });
+        }
+        if (!is_defined_in_inputs("_task_lock")) {
+            upsert_binding(opts.external_bindings, {
+                "_task_lock",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {
+                    0xD538D082u, 0xB2400042u, 0xC85FFC01u, 0xB5FFFFE1u,
+                    0xC803FC02u, 0x35FFFFA3u, 0xD65F03C0u,
+                },
+                0ULL,
+                "Atomic task->lock acquire"
+            });
+        }
+        if (!is_defined_in_inputs("_task_unlock")) {
+            upsert_binding(opts.external_bindings, {
+                "_task_unlock",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {0xC89FFC1Fu, 0xD65F03C0u},
+                0ULL,
+                "Atomic task->lock release"
+            });
+        }
+        if (!is_defined_in_inputs("_os_ref_release_barrier_internal")) {
+            upsert_binding(opts.external_bindings, {
+                "_os_ref_release_barrier_internal",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {
+                    0x885FFC02u, // LDAXR W2, [X0]
+                    0x51000442u, // SUB W2, W2, #1
+                    0x8803FC02u, // STLXR W3, W2, [X0]
+                    0x35FFFFA3u, // CBNZ W3, .-12
+                    0x2A0203E0u, // MOV W0, W2
+                    0xD65F03C0u, // RET
+                },
+                0ULL,
+                "Atomic os_ref_release_barrier_internal"
+            });
+        }
+        if (!is_defined_in_inputs("_os_ref_retain_internal")) {
+            upsert_binding(opts.external_bindings, {
+                "_os_ref_retain_internal",
+                SymbolProvenanceClassification::WinIOSArchitectural,
+                {
+                    0x885FFC02u, // LDAXR W2, [X0]
+                    0x11000442u, // ADD W2, W2, #1
+                    0x8803FC02u, // STLXR W3, W2, [X0]
+                    0x35FFFFA3u, // CBNZ W3, .-12
+                    0xD65F03C0u, // RET
+                },
+                0ULL,
+                "Atomic os_ref_retain_internal"
+            });
+        }
+        static const char* const kTermZeroRetSyms[] = {
+            "_thread_depress_abort_locked",
+            "_ipc_thread_port_unpin",
+            "_ipc_thread_disable",
+            "_ipc_thread_terminate",
+            "_pal_thread_terminate_self",
+            "_thread_sched_call",
+            "_work_interval_thread_terminate",
+            "_thread_policy_reset",
+            "_bank_swap_thread_bank_ledger",
+            "_uthread_cleanup",
+            "_uthread_destroy",
+            "_proc_thread_qos_deallocate",
+            "_ledger_dereference",
+            "_turnstile_compact_id_put",
+            "_ipc_voucher_release",
+            "_kfree_data",
+            "_kfree_ext",
+            "_recount_thread_deinit",
+            "_machine_thread_destroy",
+            "_task_deallocate_grp",
+            "_ctid_table_remove",
+            "_thread_ro_destroy",
+            "_zfree",
+            "_zfree_ro",
+            "_mpsc_daemon_enqueue",
+            "_thread_affinity_terminate",
+            "_thead_remove_taskwatch",
+            "_get_bsdthread_info",
+            "_coalitions_remove_task",
+            "_timer_call_cancel",
+            "_delay",
+            "_task_is_exec_copy",
+            "_task_is_a_corpse_fork",
+            "_recount_task_rollup_thread",
+            "_timer_grab",
+            "_ml_gpu_stat",
+            "_thread_update_qos_cpu_time",
+            "_kpc_thread_destroy",
+            "_timer_call_free",
+            "_thread_group_release",
+            "_compact_id_put",
+            "_zone_id_require",
+            "_ipc_thread_reset",
+            "_thread_stack_enqueue",
+            "_smr_ack_ipi",
+        };
+        for (const char* sym : kTermZeroRetSyms) {
+            if (!is_defined_in_inputs(sym)) {
+                upsert_binding(opts.external_bindings, {
+                    sym,
+                    SymbolProvenanceClassification::TestHarnessStub,
+                    {0xD2800000u, 0xD65F03C0u}, // MOVZ X0, #0; RET
+                    0ULL,
+                    "Bounded C287 termination subsystem stub"
+                });
+            }
+        }
+        // Global data slots for thread_terminate_queue_invoke / thread_deallocate_complete
+        struct TermDataBinding { const char* sym; std::uint64_t va; };
+        const TermDataBinding term_data[] = {
+            {"_thread_zone",             0x00782200ULL},
+            {"_tasks_threads_lock",      0x00782220ULL},
+            {"_threads",                 0x00782240ULL},
+            {"_terminated_threads",      0x00782260ULL},
+            {"_threads_count",           0x00782280ULL},
+            {"_terminated_threads_count",0x00782288ULL},
+            {"_thread_terminate_queue",  0x007822A0ULL},
+            {"_thread_deallocate_queue", 0x007822E0ULL},
+        };
+        for (const auto& td : term_data) {
+            if (!is_defined_in_inputs(td.sym)) {
+                upsert_binding(opts.external_bindings, {
+                    td.sym,
+                    SymbolProvenanceClassification::TestHarnessStub,
+                    {},
+                    td.va,
+                    "C287 termination/reaper global data slot"
+                });
+            }
+        }
     }
     if (!is_defined_in_inputs("_sched_edge_cluster_cumulative_count")) {
         upsert_binding(opts.external_bindings, {
@@ -675,7 +931,7 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
             "Bounded sched_edge_cluster_cumulative_count -> 0 (dualq mode)"
         });
     }
-    if (!cfg.use_genuine_dualq_and_waitq && !is_defined_in_inputs("_sched_edge_dispatch")) {
+    if (!use_dualq_waitq && !is_defined_in_inputs("_sched_edge_dispatch")) {
         upsert_binding(opts.external_bindings, {
             "_sched_edge_dispatch",
             SymbolProvenanceClassification::WinIOSArchitectural,
@@ -813,7 +1069,7 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
             "xcall_ack_timeout_abstime = 0x100000000 ticks"
         });
     }
-    if (cfg.use_genuine_dualq_and_waitq && !is_defined_in_inputs("_processor_array")) {
+    if (use_dualq_waitq && !is_defined_in_inputs("_processor_array")) {
         upsert_binding(opts.external_bindings, {
             "_processor_array",
             SymbolProvenanceClassification::WinIOSArchitectural,
@@ -823,7 +1079,7 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
         });
     }
     // _waitq_lck_grp: inline lck_grp_t struct (328 bytes under CONFIG_DTRACE=1) for waitq.o.
-    if (cfg.use_genuine_dualq_and_waitq && !is_defined_in_inputs("_waitq_lck_grp")) {
+    if (use_dualq_waitq && !is_defined_in_inputs("_waitq_lck_grp")) {
         upsert_binding(opts.external_bindings, {
             "_waitq_lck_grp",
             SymbolProvenanceClassification::TestHarnessStub,
@@ -976,7 +1232,7 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
         }
     }
     std::uint64_t edge_disp_va = 0;
-    if (!cfg.use_genuine_dualq_and_waitq && out_link.find_symbol_va("_sched_edge_dispatch", edge_disp_va)) {
+    if (!use_dualq_waitq && out_link.find_symbol_va("_sched_edge_dispatch", edge_disp_va)) {
         // choose_processor(pset, hint, thread): XNU contract requires that when it returns NULL,
         // it has already released the pset sched_lock (at pset+0x100). Our stub must therefore:
         //   1. Unlock pset->sched_lock (ADD X0,X0,#0x100; BL lck_ticket_unlock)
@@ -1077,7 +1333,7 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
     if (out_link.find_symbol_va("_xcall_ack_timeout_abstime", va)) {
         out_mem.write_u64(static_cast<std::size_t>(va - bias), 0x100000000ULL);
     }
-    if (cfg.use_genuine_dualq_and_waitq) {
+    if (use_dualq_waitq) {
         if (out_link.find_symbol_va("_waitq_lck_grp", va)) {
             for (std::size_t off = 0; off < 328u; off += 8u) {
                 out_mem.write_u64(static_cast<std::size_t>(va - bias + off), 0ULL);

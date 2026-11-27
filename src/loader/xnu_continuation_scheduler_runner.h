@@ -21,6 +21,7 @@ struct XnuRunnerConfig {
     winios::cpu::PacKeyRing pac_keys{};
     std::vector<BoundedExternalBinding> extra_bindings;
     bool          use_genuine_dualq_and_waitq{false};
+    bool          use_genuine_termination_and_ipi{false};
 };
 
 struct XnuStepExecutionReport {

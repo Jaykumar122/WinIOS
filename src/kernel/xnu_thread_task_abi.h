@@ -124,12 +124,36 @@ inline constexpr std::size_t kCpuDataIstackptr          = 16;  // CPU_ISTACKPTR
 inline constexpr std::size_t kCpuDataIntstackTop        = 24;  // CPU_INTSTACK_TOP
 inline constexpr std::size_t kCpuDataExcepstackTop      = 32;  // CPU_EXCEPSTACK_TOP
 inline constexpr std::size_t kCpuDataActiveThread       = 40;  // CPU_ACTIVE_THREAD
+inline constexpr std::size_t kCpuDataCpuId              = 56;  // cpu_id
+inline constexpr std::size_t kCpuDataSignal             = 64;  // cpu_signal
 inline constexpr std::size_t kCpuDataPendingAst         = 68;  // CPU_PENDING_AST
 inline constexpr std::size_t kCpuDataIntState           = 192; // CPU_INT_STATE
 inline constexpr std::size_t kCpuDataPhysId             = 440; // CPU_PHYS_ID
 inline constexpr std::size_t kCpuDataRopKey             = 496; // CPU_ROP_KEY
 inline constexpr std::size_t kCpuDataJopKey             = 504; // CPU_JOP_KEY
 inline constexpr std::size_t kCpuDataTpidrEl0           = 920; // CPU_TPIDR_EL0
+inline constexpr std::size_t kSizeofCpuDataEntry        = 16;  // cdeSize
+
+// C287 compiler-verified thread termination, task, and processor_state_t constants
+inline constexpr std::size_t kThreadTurnstile           = 48;
+inline constexpr std::size_t kThreadOptions             = 192;
+inline constexpr std::size_t kThreadWakeActive          = 194;
+inline constexpr std::size_t kThreadPriorityFloorCount  = 520;
+inline constexpr std::size_t kThreadRefCount            = 528;
+inline constexpr std::size_t kThreadRwlockCount         = 532;
+inline constexpr std::size_t kThreadDepressTimerActive  = 548;
+inline constexpr std::size_t kThreadDepressTimer        = 552;
+inline constexpr std::size_t kThreadBoundProcessor      = 640;
+inline constexpr std::size_t kThreadThreads             = 952;
+inline constexpr std::size_t kThreadTaskThreads         = 968;
+inline constexpr std::size_t kThreadHandoffThread       = 1000;
+inline constexpr std::size_t kThreadWaitTimer           = 1008;
+inline constexpr std::size_t kTaskHalting               = 22;
+inline constexpr std::size_t kTaskThreads               = 88;
+inline constexpr std::uint32_t kProcessorStateOffLine   = 0u;
+inline constexpr std::uint32_t kProcessorStateIdle      = 4u;
+inline constexpr std::uint32_t kProcessorStateDispatching = 5u;
+inline constexpr std::uint32_t kProcessorStateRunning   = 6u;
 
 // Key AST / thread state / sched_flags / kern_return bits
 inline constexpr std::uint32_t kAstUrgent               = 0x04u;
@@ -138,6 +162,8 @@ inline constexpr std::uint32_t kThWait                  = 0x01u;
 inline constexpr std::uint32_t kThSusp                  = 0x02u;
 inline constexpr std::uint32_t kThRun                   = 0x04u;
 inline constexpr std::uint32_t kThUnint                 = 0x08u;
+inline constexpr std::uint32_t kThTerminate             = 0x10u;
+inline constexpr std::uint32_t kThTerminate2            = 0x20u;
 inline constexpr std::uint32_t kThIdle                  = 0x80u;
 inline constexpr std::uint32_t kThSflagAbort            = 0x0010u;
 inline constexpr std::uint32_t kThSflagAbortSafely      = 0x0020u;
