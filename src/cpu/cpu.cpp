@@ -8812,6 +8812,13 @@ void CPU::step(Memory& guest_memory) {
             }
             const std::uint64_t reg_val = read_zero_register_operand(*this, rt);
             if (crm == 7 || crm == 3) {
+                auto decode_tlbi_va = [](std::uint64_t val) noexcept -> std::uint64_t {
+                    std::uint64_t va = (val & 0x00000FFFFFFFFFFFULL) << 12u;
+                    if ((va & (1ULL << 55u)) != 0ULL) {
+                        va |= 0xFF00000000000000ULL;
+                    }
+                    return va;
+                };
                 switch (op2) {
                 case 0: // TLBI VMALLE1 / VMALLE1IS
                     mmu_.invalidate_tlb_all();
@@ -8821,7 +8828,7 @@ void CPU::step(Memory& guest_memory) {
                     break;
                 case 1: { // TLBI VAE1 / VAE1IS, Xt
                     const std::uint16_t asid = static_cast<std::uint16_t>((reg_val >> 48u) & 0xFFFFu);
-                    const std::uint64_t va = (reg_val & 0x0000FFFFFFFFFFFFULL) << 12u;
+                    const std::uint64_t va = decode_tlbi_va(reg_val);
                     mmu_.invalidate_tlb_va(va, asid, false);
                     if (crm == 3 && smp_cluster_) {
                         smp_cluster_->broadcast_tlbi_va(core_id_, va, asid, false);
@@ -8837,7 +8844,7 @@ void CPU::step(Memory& guest_memory) {
                     break;
                 }
                 case 3: { // TLBI VAAE1 / VAAE1IS, Xt
-                    const std::uint64_t va = (reg_val & 0x0000FFFFFFFFFFFFULL) << 12u;
+                    const std::uint64_t va = decode_tlbi_va(reg_val);
                     mmu_.invalidate_tlb_vaa(va, false);
                     if (crm == 3 && smp_cluster_) {
                         smp_cluster_->broadcast_tlbi_vaa(core_id_, va, false);
@@ -8846,7 +8853,7 @@ void CPU::step(Memory& guest_memory) {
                 }
                 case 5: { // TLBI VALE1 / VALE1IS, Xt
                     const std::uint16_t asid = static_cast<std::uint16_t>((reg_val >> 48u) & 0xFFFFu);
-                    const std::uint64_t va = (reg_val & 0x0000FFFFFFFFFFFFULL) << 12u;
+                    const std::uint64_t va = decode_tlbi_va(reg_val);
                     mmu_.invalidate_tlb_va(va, asid, true);
                     if (crm == 3 && smp_cluster_) {
                         smp_cluster_->broadcast_tlbi_va(core_id_, va, asid, true);
@@ -8854,7 +8861,7 @@ void CPU::step(Memory& guest_memory) {
                     break;
                 }
                 case 7: { // TLBI VAALE1 / VAALE1IS, Xt
-                    const std::uint64_t va = (reg_val & 0x0000FFFFFFFFFFFFULL) << 12u;
+                    const std::uint64_t va = decode_tlbi_va(reg_val);
                     mmu_.invalidate_tlb_vaa(va, true);
                     if (crm == 3 && smp_cluster_) {
                         smp_cluster_->broadcast_tlbi_vaa(core_id_, va, true);

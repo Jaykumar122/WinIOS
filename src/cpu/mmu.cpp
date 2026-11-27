@@ -294,7 +294,7 @@ void MMU::invalidate_tlb_va(std::uint64_t va, std::uint16_t asid, bool /*last_le
     std::lock_guard<std::recursive_mutex> lock(tlb_mutex_);
     const std::uint64_t vpn = va >> 12u;
     for (auto it = tlb_.begin(); it != tlb_.end();) {
-        if (it->valid && it->non_global && it->asid == asid && (it->virtual_page == (vpn & (it->page_mask >> 12u)))) {
+        if (it->valid && (!it->non_global || it->asid == asid) && (it->virtual_page == (vpn & (it->page_mask >> 12u)))) {
             it = tlb_.erase(it);
         } else {
             ++it;
@@ -640,42 +640,31 @@ std::optional<std::uint64_t> MMU::walk_stage1(
 
         if (va_bits > 36u) {
             std::uint64_t cur_table = table_pa;
-            bool ok = true;
             // Level 0 walk for 48-bit address space
             if (va_bits == 48u) {
                 const std::uint64_t l0_idx = (eff_va >> 47u) & 0x1u;
                 const std::uint64_t l0_entry_addr = cur_table + l0_idx * 8u;
                 if (l0_entry_addr + 8u > mem_size || l0_entry_addr < cur_table) {
-                    ok = false;
-                } else {
-                    const std::uint64_t l0_desc = memory.read_u64(static_cast<std::size_t>(l0_entry_addr));
-                    if ((l0_desc & 0x3u) != 0x3u) {
-                        ok = false;
-                    } else {
-                        cur_table = l0_desc & 0x0000FFFFFFFFC000ULL;
-                    }
+                    return make_fault(MmuFaultType::ExternalWalk, 0);
                 }
-            }
-            if (ok) {
-                // Level 1 walk
-                const std::uint64_t l1_idx = (eff_va >> 36u) & 0x7FFu;
-                const std::uint64_t l1_entry_addr = cur_table + l1_idx * 8u;
-                if (l1_entry_addr + 8u > mem_size || l1_entry_addr < cur_table) {
-                    ok = false;
-                } else {
-                    const std::uint64_t l1_desc = memory.read_u64(static_cast<std::size_t>(l1_entry_addr));
-                    if ((l1_desc & 0x3u) != 0x3u) {
-                        ok = false;
-                    } else {
-                        cur_table = l1_desc & 0x0000FFFFFFFFC000ULL;
-                        table_pa = cur_table;
-                    }
+                const std::uint64_t l0_desc = memory.read_u64(static_cast<std::size_t>(l0_entry_addr));
+                if ((l0_desc & 0x3u) != 0x3u) {
+                    return make_fault(MmuFaultType::Translation, 0);
                 }
+                cur_table = l0_desc & 0x0000FFFFFFFFC000ULL;
             }
-            if (!ok) {
-                // If L0/L1 did not find a valid table, fall back to initial_table_pa as L2 root
-                table_pa = initial_table_pa;
+            // Level 1 walk (masked to va_bits so TTBR1 upper-1 bits do not pollute l1_idx)
+            const std::uint64_t l1_mask = (va_bits >= 47u) ? 0x7FFULL : ((1ULL << (va_bits - 36u)) - 1ULL);
+            const std::uint64_t l1_idx = (eff_va >> 36u) & l1_mask;
+            const std::uint64_t l1_entry_addr = cur_table + l1_idx * 8u;
+            if (l1_entry_addr + 8u > mem_size || l1_entry_addr < cur_table) {
+                return make_fault(MmuFaultType::ExternalWalk, 1);
             }
+            const std::uint64_t l1_desc = memory.read_u64(static_cast<std::size_t>(l1_entry_addr));
+            if ((l1_desc & 0x3u) != 0x3u) {
+                return make_fault(MmuFaultType::Translation, 1);
+            }
+            table_pa = l1_desc & 0x0000FFFFFFFFC000ULL;
         }
 
         // Level 2 (32MB block or pointer to L3 table)

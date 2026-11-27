@@ -8875,6 +8875,30 @@ target_link_libraries(stage289_smp_init_adversarial_tests PRIVATE winios_core)
 winios_set_warnings(stage289_smp_init_adversarial_tests)
 add_test(NAME stage289_smp_init_adversarial_tests COMMAND stage289_smp_init_adversarial_tests)
 
+add_executable(stage290_physmem_reconcile_tests
+    tests/unit/stage290_physmem_reconcile_tests.cpp
+)
+target_include_directories(stage290_physmem_reconcile_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage290_physmem_reconcile_tests PRIVATE winios_core)
+winios_set_warnings(stage290_physmem_reconcile_tests)
+add_test(NAME stage290_physmem_reconcile_tests COMMAND stage290_physmem_reconcile_tests)
+
+add_executable(stage290_pmap_translation_tlb_tests
+    tests/unit/stage290_pmap_translation_tlb_tests.cpp
+)
+target_include_directories(stage290_pmap_translation_tlb_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage290_pmap_translation_tlb_tests PRIVATE winios_core)
+winios_set_warnings(stage290_pmap_translation_tlb_tests)
+add_test(NAME stage290_pmap_translation_tlb_tests COMMAND stage290_pmap_translation_tlb_tests)
+
+add_executable(stage290_pac_linkerset_bootstrap_tests
+    tests/unit/stage290_pac_linkerset_bootstrap_tests.cpp
+)
+target_include_directories(stage290_pac_linkerset_bootstrap_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage290_pac_linkerset_bootstrap_tests PRIVATE winios_core)
+winios_set_warnings(stage290_pac_linkerset_bootstrap_tests)
+add_test(NAME stage290_pac_linkerset_bootstrap_tests COMMAND stage290_pac_linkerset_bootstrap_tests)
+
 
 
 

@@ -29,7 +29,8 @@ bool XnuContinuationSchedulerRunner::load_and_stage_default_xnu_set(
     ::Memory& out_mem,
     std::string& out_error) {
 
-    const bool use_c289 = cfg.use_genuine_c289_vm_pmap_closure;
+    const bool use_c290 = cfg.use_genuine_c290_closure;
+    const bool use_c289 = cfg.use_genuine_c289_vm_pmap_closure || use_c290;
     const bool use_bootstrap = cfg.use_genuine_bootstrap_and_subsystems || use_c289;
     const bool use_term_ipi = cfg.use_genuine_termination_and_ipi || use_bootstrap;
     const bool use_dualq_waitq = cfg.use_genuine_dualq_and_waitq || use_term_ipi;
@@ -155,7 +156,8 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
     ::Memory& out_mem,
     std::string& out_error) {
 
-    const bool use_c289 = cfg.use_genuine_c289_vm_pmap_closure;
+    const bool use_c290 = cfg.use_genuine_c290_closure;
+    const bool use_c289 = cfg.use_genuine_c289_vm_pmap_closure || use_c290;
     const bool use_bootstrap = cfg.use_genuine_bootstrap_and_subsystems || use_c289;
     const bool use_term_ipi = cfg.use_genuine_termination_and_ipi || use_bootstrap;
     const bool use_dualq_waitq = cfg.use_genuine_dualq_and_waitq || use_term_ipi;
@@ -170,14 +172,23 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
          find_xnu_artifact({"D:/WinISO26/xnu_probe_isolated/gen_build/RELEASE_ARM64_OUT/cswitch.o",
                             "../../xnu_probe_isolated/gen_build/RELEASE_ARM64_OUT/cswitch.o"}), true},
         {"xnu-10002.1.13/osfmk/arm64/pcb.o",
-         find_xnu_artifact({"D:/WinISO26/xnu_probe_isolated/gen_build/C282_XNU_DEPS/pcb.o",
-                            "../../xnu_probe_isolated/gen_build/C282_XNU_DEPS/pcb.o"}), true},
+         use_c290
+             ? find_xnu_artifact({"D:/WinISO26/xnu_probe_isolated/gen_build/C290_BOOTSTRAP/osfmk_arm64_pcb.o",
+                                  "../../xnu_probe_isolated/gen_build/C290_BOOTSTRAP/osfmk_arm64_pcb.o"})
+             : find_xnu_artifact({"D:/WinISO26/xnu_probe_isolated/gen_build/C282_XNU_DEPS/pcb.o",
+                                  "../../xnu_probe_isolated/gen_build/C282_XNU_DEPS/pcb.o"}), true},
         {"xnu-10002.1.13/osfmk/arm/cpu_common.o",
-         find_xnu_artifact({"D:/WinISO26/xnu_probe_isolated/gen_build/C282_XNU_DEPS/cpu_common.o",
-                            "../../xnu_probe_isolated/gen_build/C282_XNU_DEPS/cpu_common.o"}), true},
+         use_c290
+             ? find_xnu_artifact({"D:/WinISO26/xnu_probe_isolated/gen_build/C290_BOOTSTRAP/osfmk_arm_cpu_common.o",
+                                  "../../xnu_probe_isolated/gen_build/C290_BOOTSTRAP/osfmk_arm_cpu_common.o"})
+             : find_xnu_artifact({"D:/WinISO26/xnu_probe_isolated/gen_build/C282_XNU_DEPS/cpu_common.o",
+                                  "../../xnu_probe_isolated/gen_build/C282_XNU_DEPS/cpu_common.o"}), true},
         {"xnu-10002.1.13/osfmk/arm64/cpu.o",
-         find_xnu_artifact({"D:/WinISO26/xnu_probe_isolated/gen_build/C282_XNU_DEPS/cpu.o",
-                            "../../xnu_probe_isolated/gen_build/C282_XNU_DEPS/cpu.o"}), true},
+         use_c290
+             ? find_xnu_artifact({"D:/WinISO26/xnu_probe_isolated/gen_build/C290_BOOTSTRAP/osfmk_arm64_cpu.o",
+                                  "../../xnu_probe_isolated/gen_build/C290_BOOTSTRAP/osfmk_arm64_cpu.o"})
+             : find_xnu_artifact({"D:/WinISO26/xnu_probe_isolated/gen_build/C282_XNU_DEPS/cpu.o",
+                                  "../../xnu_probe_isolated/gen_build/C282_XNU_DEPS/cpu.o"}), true},
         {"xnu-10002.1.13/osfmk/arm/machine_routines_common.o",
          find_xnu_artifact({"D:/WinISO26/xnu_probe_isolated/gen_build/C283_MIG_AND_DEPS/compiled_objs/osfmk_arm_machine_routines_common.o",
                             "../../xnu_probe_isolated/gen_build/C283_MIG_AND_DEPS/compiled_objs/osfmk_arm_machine_routines_common.o"}), true},
@@ -1703,30 +1714,147 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
                 0ULL,
                 "Architectural 16 KiB pmap_next_page(pn)"
             });
+            const std::vector<std::uint32_t> pmap_next_hi_insns = {
+                0xD2868009u, // MOVZ X9, #0x3400
+                0xF2A00F09u, // MOVK X9, #0x78, LSL #16
+                0xF940012Au, // LDR X10, [X9, #0]
+                0xF940052Bu, // LDR X11, [X9, #8]
+                0xEB0B015Fu, // CMP X10, X11
+                0x540000C3u, // B.LO +24 (to STR W10, [X0])
+                0x91014129u, // ADD X9, X9, #0x50 (0x00783450 steal pool)
+                0xF940012Au, // LDR X10, [X9, #0]
+                0xF940052Bu, // LDR X11, [X9, #8]
+                0xEB0B015Fu, // CMP X10, X11
+                0x540000C2u, // B.HS +24 (to MOVZ W0, #0)
+                0xB900000Au, // STR W10, [X0]
+                0x9100054Au, // ADD X10, X10, #1
+                0xF900012Au, // STR X10, [X9, #0]
+                0x52800020u, // MOVZ W0, #1
+                0xD65F03C0u, // RET
+                0x52800000u, // MOVZ W0, #0
+                0xD65F03C0u, // RET
+            };
             upsert_binding(opts.external_bindings, {
                 "_pmap_next_page_hi",
                 SymbolProvenanceClassification::WinIOSArchitectural,
-                pmap_next_insns,
+                use_c290 ? pmap_next_hi_insns : pmap_next_insns,
                 0ULL,
                 "Architectural 16 KiB pmap_next_page_hi(pn, might_free)"
             });
             upsert_binding(opts.external_bindings, {
                 "_pmap_enter",
                 SymbolProvenanceClassification::WinIOSArchitectural,
-                {
-                    0xD34E6029u, // UBFX X9, X1, #14, #11
-                    0xD288000Au, // MOVZ X10, #0x4000
-                    0xF2A00F0Au, // MOVK X10, #0x78, LSL #16
-                    0xD372C44Bu, // LSL X11, X2, #14
-                    0xD280E06Cu, // MOVZ X12, #0x703 (valid 16 KiB L3 page, AF=1, SH=3, EL1 RW)
-                    0xAA0C016Bu, // ORR X11, X11, X12
-                    0xF829794Bu, // STR X11, [X10, X9, LSL #3]
-                    0x52800000u, // MOVZ W0, #0 (KERN_SUCCESS)
-                    0xD65F03C0u, // RET
-                },
+                use_c290
+                    ? std::vector<std::uint32_t>{
+                        0xD34E6029u, // UBFX X9, X1, #14, #11
+                        0xD288000Au, // MOVZ X10, #0x4000
+                        0xF2A00F0Au, // MOVK X10, #0x78, LSL #16
+                        0xD372C44Bu, // LSL X11, X2, #14
+                        0xD280E06Cu, // MOVZ X12, #0x703 (AF=1, SH=3, ValidPage=3)
+                        0xAA0C016Bu, // ORR X11, X11, X12
+                        0x37080043u, // TBNZ W3, #1, +8 (VM_PROT_WRITE -> skip AP[2]=1)
+                        0xB279016Bu, // ORR X11, X11, #0x80 (AP[2]=1 -> Read-Only)
+                        0x37100063u, // TBNZ W3, #2, +12 (VM_PROT_EXECUTE -> skip PXN|UXN)
+                        0xD2E00C0Cu, // MOVZ X12, #0x0060, LSL #48 (UXN|PXN)
+                        0xAA0C016Bu, // ORR X11, X11, X12
+                        0xF829794Bu, // STR X11, [X10, X9, LSL #3]
+                        0x52800000u, // MOVZ W0, #0 (KERN_SUCCESS)
+                        0xD65F03C0u, // RET
+                    }
+                    : std::vector<std::uint32_t>{
+                        0xD34E6029u, // UBFX X9, X1, #14, #11
+                        0xD288000Au, // MOVZ X10, #0x4000
+                        0xF2A00F0Au, // MOVK X10, #0x78, LSL #16
+                        0xD372C44Bu, // LSL X11, X2, #14
+                        0xD280E06Cu, // MOVZ X12, #0x703 (valid 16 KiB L3 page, AF=1, SH=3, EL1 RW)
+                        0xAA0C016Bu, // ORR X11, X11, X12
+                        0xF829794Bu, // STR X11, [X10, X9, LSL #3]
+                        0x52800000u, // MOVZ W0, #0 (KERN_SUCCESS)
+                        0xD65F03C0u, // RET
+                    },
                 0ULL,
                 "Architectural 16 KiB pmap_enter -> L3 PTE in guest translation table"
             });
+            if (use_c290) {
+                const char* const c290_startup_zero_ret[] = {
+                    "_scalable_counter_static_boot_mangle", "_scalable_counter_static_init",
+                    "__Z31counter_inc_preemption_disabledPPy", "_current_task_early", "_pmap_clear_noencrypt",
+                    "_machine_timeout_init", "_compact_id_table_init",
+                    "_lck_attr_startup_init", "_lck_grp_startup_init",
+                    "_lck_mtx_startup_init", "_lck_rw_startup_init",
+                    "_lck_spin_startup_init", "_lck_ticket_startup_init",
+                    "_usimple_lock_startup_init", "_kmem_range_startup_init",
+                    "_zone_create_startup", "_atm_init", "_telemetry_init",
+                    "_PE_i_can_has_debugger", "_console_init", "_stackshot_init", "_kext_alloc_init",
+                    "_csm_address_space_exempt", "_pmap_init", "_zfree_id", "_pmap_zero_page",
+                    "_lck_spin_lock_grp", "_pmap_enter_options", "_pmap_enter_options_addr",
+                };
+                for (const char* sym : c290_startup_zero_ret) {
+                    if (!is_defined_in_inputs(sym)) {
+                        upsert_binding(opts.external_bindings, {
+                            sym,
+                            SymbolProvenanceClassification::TestHarnessStub,
+                            {0xD2800000u, 0xD65F03C0u}, // MOVZ X0, #0; RET
+                            0ULL,
+                            "C290 bounded startup/init compatibility stub"
+                        });
+                    }
+                }
+                if (!is_defined_in_inputs("_ml_get_cpu_count")) {
+                    upsert_binding(opts.external_bindings, {
+                        "_ml_get_cpu_count",
+                        SymbolProvenanceClassification::WinIOSArchitectural,
+                        {0x52800040u, 0xD65F03C0u}, // MOVZ W0, #2; RET
+                        0ULL,
+                        "ml_get_cpu_count -> 2 (matches topology_info.num_cpus)"
+                    });
+                }
+                if (!is_defined_in_inputs("_ml_get_cluster_count")) {
+                    upsert_binding(opts.external_bindings, {
+                        "_ml_get_cluster_count",
+                        SymbolProvenanceClassification::WinIOSArchitectural,
+                        {0x52800020u, 0xD65F03C0u}, // MOVZ W0, #1; RET
+                        0ULL,
+                        "ml_get_cluster_count -> 1 (matches topology_info.num_clusters)"
+                    });
+                }
+                if (!is_defined_in_inputs("_vm_page_grab_count")) {
+                    upsert_binding(opts.external_bindings, {
+                        "_vm_page_grab_count",
+                        SymbolProvenanceClassification::TestHarnessStub,
+                        {},
+                        0x00783440ULL,
+                        "vm_page_grab_count scalable counter slot (0x00783440)"
+                    });
+                }
+                if (!is_defined_in_inputs("_vm_pageout_vminfo")) {
+                    upsert_binding(opts.external_bindings, {
+                        "_vm_pageout_vminfo",
+                        SymbolProvenanceClassification::TestHarnessStub,
+                        {},
+                        0x00783480ULL,
+                        "vm_pageout_vminfo struct slot (0x00783480)"
+                    });
+                }
+                if (!is_defined_in_inputs("_zone_get_early_alloc_size")) {
+                    upsert_binding(opts.external_bindings, {
+                        "_zone_get_early_alloc_size",
+                        SymbolProvenanceClassification::TestHarnessStub,
+                        {0xD2880000u, 0xD65F03C0u}, // MOVZ X0, #0x4000; RET (16 KiB)
+                        0ULL,
+                        "C290 bounded zone_get_early_alloc_size -> 16 KiB"
+                    });
+                }
+                if (!is_defined_in_inputs("_zone_early_mem_init")) {
+                    upsert_binding(opts.external_bindings, {
+                        "_zone_early_mem_init",
+                        SymbolProvenanceClassification::TestHarnessStub,
+                        bump_alloc_insns,
+                        0ULL,
+                        "C290 guest RAM bump allocator for zone_early_mem_init"
+                    });
+                }
+            }
         }
         if (!is_defined_in_inputs("_default_thread_requested_policy")) {
             upsert_binding(opts.external_bindings, {
@@ -1759,7 +1887,7 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
             upsert_binding(opts.external_bindings, {
                 "_ml_get_topology_info",
                 SymbolProvenanceClassification::WinIOSArchitectural,
-                {0xD2862000u, 0xF2A00F00u, 0xD65F03C0u}, // MOVZ X0, #0x3100? -> 0x00783180
+                {0xD2863000u, 0xF2A00F00u, 0xD65F03C0u}, // MOVZ X0, #0x3180; MOVK X0, #0x78, LSL #16; RET -> 0x00783180
                 0ULL,
                 "ml_get_topology_info -> 0x00783180"
             });
@@ -1866,10 +1994,15 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
         // struct timebase_freq_t at 0x00783120: {24000000, 1}
         out_mem.write_u64(static_cast<std::size_t>(0x00783120ULL + 0x00u - bias), 24000000ULL);
         out_mem.write_u64(static_cast<std::size_t>(0x00783120ULL + 0x08u - bias), 1ULL);
-        // topology info at 0x00783180: num_cpus=2, max_cpu_id=1, num_clusters=1
+        // topology info at 0x00783180 (and genuine _topology_info if linked): num_cpus=2, max_cpu_id=1, num_clusters=1
         out_mem.write_u32(static_cast<std::size_t>(0x00783180ULL + 0x04u - bias), 2u);
         out_mem.write_u32(static_cast<std::size_t>(0x00783180ULL + 0x08u - bias), 1u);
         out_mem.write_u32(static_cast<std::size_t>(0x00783180ULL + 0x0Cu - bias), 1u);
+        if (out_link.find_symbol_va("_topology_info", va)) {
+            out_mem.write_u32(static_cast<std::size_t>(va + 0x04u - bias), 2u);
+            out_mem.write_u32(static_cast<std::size_t>(va + 0x08u - bias), 1u);
+            out_mem.write_u32(static_cast<std::size_t>(va + 0x0Cu - bias), 1u);
+        }
         // Copy _sched_dualq_dispatch table to _sched_edge_dispatch (0x00781000) for thread.o
         std::uint64_t dualq_va = 0, edge_va = 0;
         if (out_link.find_symbol_va("_sched_dualq_dispatch", dualq_va) &&
@@ -1925,8 +2058,14 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
         out_mem.write_u64(static_cast<std::size_t>(0x00783580ULL - bias), 0x00783590ULL);
         out_mem.write_u16(static_cast<std::size_t>(0x00783590ULL + 0x00ULL - bias), 1u); // Revision
         out_mem.write_u16(static_cast<std::size_t>(0x00783590ULL + 0x02ULL - bias), 2u); // Version
-        out_mem.write_u64(static_cast<std::size_t>(0x00783590ULL + 0x18ULL - bias), 0x08000000ULL); // memSize = 128 MiB
+        const std::uint64_t boot_mem_sz = use_c290 ? static_cast<std::uint64_t>(cfg.ram_size_bytes) : 0x08000000ULL;
+        out_mem.write_u64(static_cast<std::size_t>(0x00783590ULL + 0x18ULL - bias), boot_mem_sz); // memSize
         out_mem.write_u64(static_cast<std::size_t>(0x00783590ULL + 0x20ULL - bias), 0x00800000ULL); // topOfKernelData
+        if (use_c290) {
+            out_mem.write_u64(static_cast<std::size_t>(0x00783300ULL - bias), boot_mem_sz); // max_mem / sane_size
+            out_mem.write_u64(static_cast<std::size_t>(0x00783450ULL - bias), 0x300ULL);    // high-steal pool start
+            out_mem.write_u64(static_cast<std::size_t>(0x00783458ULL - bias), 0x2000ULL);   // high-steal pool end (virtual steal PFNs for pmap_enter)
+        }
     }
     if (out_link.find_symbol_va("_pset_node_lock", va)) {
         out_mem.write_u32(static_cast<std::size_t>(va + 8u - bias), 0u);

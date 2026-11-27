@@ -67,8 +67,8 @@ static void setup_stage1_page_16k(
 static void configure_two_stage_environment(MMU& mmu, std::uint64_t s1_base, std::uint64_t s2_base, std::uint16_t vmid = 1) {
     // SCTLR_EL1.M = 1
     mmu.set_sctlr_el1(0x00C50839ULL);
-    // TCR_EL1: TG0 = 16KB (0b10), T0SZ = 16
-    mmu.set_tcr_el1((0b10ULL << 14u) | 16u);
+    // TCR_EL1: TG0 = 16KB (0b10), T0SZ = 28 (36-bit VA -> L2+L3)
+    mmu.set_tcr_el1((0b10ULL << 14u) | 28u);
     mmu.set_ttbr0_el1(s1_base);
     mmu.set_mair_el1(0xFFULL);
 

@@ -144,8 +144,8 @@ void test_16kb_granule_walks() {
     mem.write_u64(l3_table + 2 * 8, l3_desc);
 
     mmu.set_ttbr0_el1(l2_table);
-    // Set TCR_EL1: TG0 = 16KB (0b10 << 14), T0SZ = 16
-    mmu.set_tcr_el1((2ULL << 14u) | 16ULL);
+    // Set TCR_EL1: TG0 = 16KB (0b10 << 14), T0SZ = 28 (36-bit VA -> L2+L3)
+    mmu.set_tcr_el1((2ULL << 14u) | 28ULL);
     mmu.set_sctlr_el1(0x00C50839ULL);
 
     TranslationFault fault{};

@@ -72,7 +72,7 @@ static void test_tlb_caching_and_hit_rates() {
     MMU mmu;
 
     mmu.set_sctlr_el1(0x00C50839ULL);
-    mmu.set_tcr_el1((0b10ULL << 14u) | 16u);
+    mmu.set_tcr_el1((0b10ULL << 14u) | 28u);
     mmu.set_ttbr0_el1(0x10000ULL);
     mmu.set_mair_el1(0xFFULL);
 
@@ -200,7 +200,7 @@ static void test_concurrent_translation_and_invalidation() {
     MMU mmu;
 
     mmu.set_sctlr_el1(0x00C50839ULL);
-    mmu.set_tcr_el1((0b10ULL << 14u) | 16u);
+    mmu.set_tcr_el1((0b10ULL << 14u) | 28u);
     mmu.set_ttbr0_el1(0x10000ULL);
     mmu.set_mair_el1(0xFFULL);
 
@@ -242,7 +242,7 @@ static void test_stale_entry_rejection() {
     MMU mmu;
 
     mmu.set_sctlr_el1(0x00C50839ULL);
-    mmu.set_tcr_el1((0b10ULL << 14u) | 16u);
+    mmu.set_tcr_el1((0b10ULL << 14u) | 28u);
     mmu.set_ttbr0_el1(0x10000ULL);
     mmu.set_mair_el1(0xFFULL);
 

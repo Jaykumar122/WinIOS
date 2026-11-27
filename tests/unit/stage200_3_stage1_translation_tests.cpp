@@ -71,10 +71,12 @@ void test_t0sz_address_boundaries() {
     mmu.set_sctlr_el1(0x00C50839ULL);
     // TCR_EL1: TG0 = 0b10 (16KB), T0SZ = 25 (39-bit VA space)
     mmu.set_tcr_el1((0b10ULL << 14u) | 25u);
-    mmu.set_ttbr0_el1(0x10000ULL);
-
-    // Map VA inside 39-bit space
+    // L1 table at 0x18000 -> L2 table at 0x10000 for valid_va (39-bit VA -> L1+L2+L3)
     const std::uint64_t valid_va = 0x0000003000004000ULL; // inside 39-bit space
+    const std::uint64_t l1_idx = (valid_va >> 36u) & 0x7u;
+    mem.write_u64(static_cast<std::size_t>(0x18000ULL + l1_idx * 8u), 0x10000ULL | 0x3u);
+    mmu.set_ttbr0_el1(0x18000ULL);
+
     const std::uint64_t pa = 0x80000ULL;
     setup_stage1_16k_page(mem, 0x10000ULL, valid_va, pa, true, true, true);
 
@@ -98,7 +100,7 @@ void test_ap_permission_matrix() {
     MMU mmu;
 
     mmu.set_sctlr_el1(0x00C50839ULL);
-    mmu.set_tcr_el1((0b10ULL << 14u) | 16u); // 48-bit VA, 16KB
+    mmu.set_tcr_el1((0b10ULL << 14u) | 28u); // 36-bit VA (L2+L3), 16KB
     mmu.set_ttbr0_el1(0x10000ULL);
 
     // Scenario A: EL1 RW, EL0 None (AP = 0b00)
@@ -136,7 +138,7 @@ void test_uxn_pxn_execute_never() {
     MMU mmu;
 
     mmu.set_sctlr_el1(0x00C50839ULL);
-    mmu.set_tcr_el1((0b10ULL << 14u) | 16u);
+    mmu.set_tcr_el1((0b10ULL << 14u) | 28u);
     mmu.set_ttbr0_el1(0x10000ULL);
 
     const std::uint64_t va_noexec = 0x30004000ULL;
@@ -163,7 +165,7 @@ void test_access_flag_fault() {
     MMU mmu;
 
     mmu.set_sctlr_el1(0x00C50839ULL);
-    mmu.set_tcr_el1((0b10ULL << 14u) | 16u);
+    mmu.set_tcr_el1((0b10ULL << 14u) | 28u);
     mmu.set_ttbr0_el1(0x10000ULL);
 
     const std::uint64_t va_no_af = 0x40004000ULL;
@@ -185,7 +187,7 @@ void test_unmapped_translation_fault() {
     MMU mmu;
 
     mmu.set_sctlr_el1(0x00C50839ULL);
-    mmu.set_tcr_el1((0b10ULL << 14u) | 16u);
+    mmu.set_tcr_el1((0b10ULL << 14u) | 28u);
     mmu.set_ttbr0_el1(0x10000ULL);
 
     // Unmapped VA

@@ -27,8 +27,8 @@ void test_identity_and_higher_half_pagetables() {
     MMU mmu;
 
     // Set up 16KB Granule TCR_EL1:
-    // TG0 = 0b10 (16KB), TG1 = 0b01 (16KB), T0SZ = 25, T1SZ = 25
-    constexpr std::uint64_t kTcr16K = (1ULL << 30) | (2ULL << 14) | (25ULL << 16) | 25ULL;
+    // TG0 = 0b10 (16KB), TG1 = 0b01 (16KB), T0SZ = 28, T1SZ = 28 (36-bit VA -> L2)
+    constexpr std::uint64_t kTcr16K = (1ULL << 30) | (2ULL << 14) | (28ULL << 16) | 28ULL;
     mmu.set_tcr_el1(kTcr16K);
 
     constexpr std::uint64_t kTtbr0Base = 0x20000ULL;
@@ -56,8 +56,8 @@ void test_identity_and_higher_half_pagetables() {
     // Virtual higher-half -> physical 0x00000000
     memory.write_u64(static_cast<std::size_t>(kTtbr1Base), 0x0000000000000701ULL);
 
-    // Translate Higher-Half VA (canonical 39-bit higher-half with T1SZ=25):
-    constexpr std::uint64_t kHigherHalfVa = 0xFFFFFF8000001000ULL;
+    // Translate Higher-Half VA (canonical 36-bit higher-half with T1SZ=28):
+    constexpr std::uint64_t kHigherHalfVa = 0xFFFFFFF000001000ULL;
     auto pa_hh = mmu.translate(memory, kHigherHalfVa, AccessKind::Read, 1, &fault);
     TEST_CHECK(pa_hh.has_value(), "Higher-half translation must succeed");
     if (pa_hh) {
@@ -79,7 +79,7 @@ void test_page_permission_transitions() {
     Memory memory(0x400000);
     MMU mmu;
 
-    constexpr std::uint64_t kTcr16K = (1ULL << 30) | (2ULL << 14) | (25ULL << 16) | 25ULL;
+    constexpr std::uint64_t kTcr16K = (1ULL << 30) | (2ULL << 14) | (28ULL << 16) | 28ULL;
     mmu.set_tcr_el1(kTcr16K);
     constexpr std::uint64_t kTtbr0Base = 0x30000ULL;
     mmu.set_ttbr0_el1(kTtbr0Base);

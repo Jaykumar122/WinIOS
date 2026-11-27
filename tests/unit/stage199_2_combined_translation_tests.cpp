@@ -72,7 +72,7 @@ void test_two_stage_successful_translation() {
     // SCTLR_EL1.M = 1
     mmu.set_sctlr_el1(0x00C50839ULL);
     // TCR_EL1: TG0 = 0b10 (16KB), T0SZ = 16 (48-bit VA)
-    mmu.set_tcr_el1((0b10ULL << 14u) | 16u);
+    mmu.set_tcr_el1((0b10ULL << 14u) | 28u);
     mmu.set_ttbr0_el1(0x10000ULL);
     mmu.set_mair_el1(0x00000000000000FFULL); // Normal WB memory at Attr0
 
@@ -111,7 +111,7 @@ void test_permission_combination_and_fault_classification() {
     MMU mmu;
 
     mmu.set_sctlr_el1(0x00C50839ULL);
-    mmu.set_tcr_el1((0b10ULL << 14u) | 16u);
+    mmu.set_tcr_el1((0b10ULL << 14u) | 28u);
     mmu.set_ttbr0_el1(0x10000ULL);
     mmu.set_mair_el1(0xFFULL);
 
@@ -174,7 +174,7 @@ void test_unified_memory_view_stage2_abort() {
     MMU mmu;
 
     mmu.set_sctlr_el1(0x00C50839ULL);
-    mmu.set_tcr_el1((0b10ULL << 14u) | 16u);
+    mmu.set_tcr_el1((0b10ULL << 14u) | 28u);
     mmu.set_ttbr0_el1(0x10000ULL);
     mmu.set_mair_el1(0xFFULL);
 

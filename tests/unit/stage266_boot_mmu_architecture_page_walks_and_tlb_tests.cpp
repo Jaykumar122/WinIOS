@@ -109,8 +109,8 @@ static bool test_stage266_6_genuine_guest_page_table_walks() {
     mmu.set_sctlr_el1(mmu.get_sctlr_el1() | 0x1ULL);
     TEST_ASSERT(mmu.is_stage1_enabled(), "Stage 1 translation enabled");
 
-    // Configure TCR_EL1: TG0 = 16KB, 48-bit VA
-    mmu.set_tcr_el1((0x2ULL << 14u) | 16ULL);
+    // Configure TCR_EL1: TG0 = 16KB, 36-bit VA (L2+L3)
+    mmu.set_tcr_el1((0x2ULL << 14u) | 28ULL);
 
     // Configure MAIR_EL1: Attr0 = Normal WB (0xFF), Attr1 = Device-nGnRE (0x04)
     mmu.set_mair_el1(0x00000000000004FFULL);
@@ -186,8 +186,8 @@ static bool test_stage266_7_mmu_system_registers_and_tlb_integration() {
     TEST_ASSERT(cpu.get_sctlr_el1() == 0x00C50839ULL, "CPU reads updated SCTLR_EL1");
     TEST_ASSERT(cpu.get_mmu().is_mmu_enabled(), "MMU state reflects SCTLR_EL1.M");
 
-    cpu.set_tcr_el1((0x2ULL << 14u) | 16ULL);
-    TEST_ASSERT(cpu.get_tcr_el1() == ((0x2ULL << 14u) | 16ULL), "CPU reads updated TCR_EL1");
+    cpu.set_tcr_el1((0x2ULL << 14u) | 28ULL);
+    TEST_ASSERT(cpu.get_tcr_el1() == ((0x2ULL << 14u) | 28ULL), "CPU reads updated TCR_EL1");
 
     cpu.set_ttbr0_el1(0x00040000ULL);
     TEST_ASSERT(cpu.get_ttbr0_el1() == 0x00040000ULL, "CPU reads updated TTBR0_EL1");
