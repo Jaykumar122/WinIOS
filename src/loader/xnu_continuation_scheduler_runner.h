@@ -25,6 +25,7 @@ struct XnuRunnerConfig {
     bool          use_genuine_bootstrap_and_subsystems{false};
     bool          use_genuine_c289_vm_pmap_closure{false};
     bool          use_genuine_c290_closure{false};
+    bool          use_genuine_c291_closure{false};
 };
 
 struct XnuStepExecutionReport {

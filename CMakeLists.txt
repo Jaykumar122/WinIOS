@@ -8899,6 +8899,30 @@ target_link_libraries(stage290_pac_linkerset_bootstrap_tests PRIVATE winios_core
 winios_set_warnings(stage290_pac_linkerset_bootstrap_tests)
 add_test(NAME stage290_pac_linkerset_bootstrap_tests COMMAND stage290_pac_linkerset_bootstrap_tests)
 
+add_executable(stage291_mac_policy_init_tests
+    tests/unit/stage291_mac_policy_init_tests.cpp
+)
+target_include_directories(stage291_mac_policy_init_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage291_mac_policy_init_tests PRIVATE winios_core)
+winios_set_warnings(stage291_mac_policy_init_tests)
+add_test(NAME stage291_mac_policy_init_tests COMMAND stage291_mac_policy_init_tests)
+
+add_executable(stage291_compat_linkerset_pac_tests
+    tests/unit/stage291_compat_linkerset_pac_tests.cpp
+)
+target_include_directories(stage291_compat_linkerset_pac_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage291_compat_linkerset_pac_tests PRIVATE winios_core)
+winios_set_warnings(stage291_compat_linkerset_pac_tests)
+add_test(NAME stage291_compat_linkerset_pac_tests COMMAND stage291_compat_linkerset_pac_tests)
+
+add_executable(stage291_bootstrap_continuation_replay_tests
+    tests/unit/stage291_bootstrap_continuation_replay_tests.cpp
+)
+target_include_directories(stage291_bootstrap_continuation_replay_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage291_bootstrap_continuation_replay_tests PRIVATE winios_core)
+winios_set_warnings(stage291_bootstrap_continuation_replay_tests)
+add_test(NAME stage291_bootstrap_continuation_replay_tests COMMAND stage291_bootstrap_continuation_replay_tests)
+
 
 
 

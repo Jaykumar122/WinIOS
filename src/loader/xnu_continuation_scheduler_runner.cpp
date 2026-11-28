@@ -29,7 +29,8 @@ bool XnuContinuationSchedulerRunner::load_and_stage_default_xnu_set(
     ::Memory& out_mem,
     std::string& out_error) {
 
-    const bool use_c290 = cfg.use_genuine_c290_closure;
+    const bool use_c291 = cfg.use_genuine_c291_closure;
+    const bool use_c290 = cfg.use_genuine_c290_closure || use_c291;
     const bool use_c289 = cfg.use_genuine_c289_vm_pmap_closure || use_c290;
     const bool use_bootstrap = cfg.use_genuine_bootstrap_and_subsystems || use_c289;
     const bool use_term_ipi = cfg.use_genuine_termination_and_ipi || use_bootstrap;
@@ -156,7 +157,8 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
     ::Memory& out_mem,
     std::string& out_error) {
 
-    const bool use_c290 = cfg.use_genuine_c290_closure;
+    const bool use_c291 = cfg.use_genuine_c291_closure;
+    const bool use_c290 = cfg.use_genuine_c290_closure || use_c291;
     const bool use_c289 = cfg.use_genuine_c289_vm_pmap_closure || use_c290;
     const bool use_bootstrap = cfg.use_genuine_bootstrap_and_subsystems || use_c289;
     const bool use_term_ipi = cfg.use_genuine_termination_and_ipi || use_bootstrap;
@@ -278,6 +280,26 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
         for (const auto& entry : c289_objs) {
             const std::string abs_p = std::string("D:/WinISO26/xnu_probe_isolated/gen_build/C289_BOOTSTRAP/") + entry[1];
             const std::string rel_p = std::string("../../xnu_probe_isolated/gen_build/C289_BOOTSTRAP/") + entry[1];
+            specs.push_back({entry[0], find_xnu_artifact({abs_p.c_str(), rel_p.c_str()}), true});
+        }
+    }
+    if (use_c291) {
+        static const char* const c291_objs[][2] = {
+            {"xnu-10002.1.13/security/mac_base.o", "security_mac_base.o"},
+            {"xnu-10002.1.13/osfmk/kern/ipc_kobject.o", "osfmk_kern_ipc_kobject.o"},
+            {"xnu-10002.1.13/osfmk/kern/locks.o", "osfmk_kern_locks.o"},
+            {"xnu-10002.1.13/osfmk/arm/locks_arm.o", "osfmk_arm_locks_arm.o"},
+            {"xnu-10002.1.13/osfmk/kern/lock_group.o", "osfmk_kern_lock_group.o"},
+            {"xnu-10002.1.13/osfmk/kern/compact_id.o", "osfmk_kern_compact_id.o"},
+            {"xnu-10002.1.13/osfmk/kern/kext_alloc.o", "osfmk_kern_kext_alloc.o"},
+            {"xnu-10002.1.13/osfmk/atm/atm.o", "osfmk_atm_atm.o"},
+            {"xnu-10002.1.13/osfmk/kern/machine.o", "osfmk_kern_machine.o"},
+            {"xnu-10002.1.13/osfmk/arm64/strnlen.o", "osfmk_arm64_strnlen.o"},
+            {"xnu-10002.1.13/bsd/kern/kern_newsysctl.o", "bsd_kern_newsysctl.o"},
+        };
+        for (const auto& entry : c291_objs) {
+            const std::string abs_p = std::string("D:/WinISO26/xnu_probe_isolated/gen_build/C291_BOOTSTRAP/") + entry[1];
+            const std::string rel_p = std::string("../../xnu_probe_isolated/gen_build/C291_BOOTSTRAP/") + entry[1];
             specs.push_back({entry[0], find_xnu_artifact({abs_p.c_str(), rel_p.c_str()}), true});
         }
     }
@@ -1775,7 +1797,198 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
                 0ULL,
                 "Architectural 16 KiB pmap_enter -> L3 PTE in guest translation table"
             });
-            if (use_c290) {
+            if (use_c291) {
+                // C291 reduced compatibility list: 19 of 29 C290 stubs eliminated
+                // (12 replaced by genuine C291 .o files, 1 dead removed, 6 replaced by WinIOSArchitectural).
+                const char* const c291_startup_zero_ret[] = {
+                    "_scalable_counter_static_boot_mangle", "_scalable_counter_static_init",
+                    "__Z31counter_inc_preemption_disabledPPy",
+                    "_zone_create_startup", "_zfree_id",
+                    "_telemetry_init", "_PE_i_can_has_debugger", "_console_init", "_stackshot_init",
+                    "_pmap_clear_noencrypt", "_backtrace",
+                };
+                for (const char* sym : c291_startup_zero_ret) {
+                    if (!is_defined_in_inputs(sym)) {
+                        upsert_binding(opts.external_bindings, {
+                            sym,
+                            SymbolProvenanceClassification::TestHarnessStub,
+                            {0xD2800000u, 0xD65F03C0u}, // MOVZ X0, #0; RET
+                            0ULL,
+                            "C291 justified config/telemetry compatibility no-op"
+                        });
+                    }
+                }
+                const std::vector<std::uint32_t> c291_pmap_enter_insns = {
+                    0xD34E6029u, 0xD288000Au, 0xF2A00F0Au, 0xD372C44Bu, 0xD280E06Cu,
+                    0xAA0C016Bu, 0x37080043u, 0xB279016Bu, 0x37100063u, 0xD2E00C0Cu,
+                    0xAA0C016Bu, 0xF829794Bu, 0x52800000u, 0xD65F03C0u,
+                };
+                upsert_binding(opts.external_bindings, {
+                    "_pmap_enter_options",
+                    SymbolProvenanceClassification::WinIOSArchitectural,
+                    c291_pmap_enter_insns,
+                    0ULL,
+                    "Architectural 16 KiB pmap_enter_options -> L3 PTE"
+                });
+                std::vector<std::uint32_t> c291_pmap_enter_addr_insns = {0xD34EFC42u}; // LSR X2, X2, #14
+                c291_pmap_enter_addr_insns.insert(c291_pmap_enter_addr_insns.end(),
+                                                  c291_pmap_enter_insns.begin(), c291_pmap_enter_insns.end());
+                upsert_binding(opts.external_bindings, {
+                    "_pmap_enter_options_addr",
+                    SymbolProvenanceClassification::WinIOSArchitectural,
+                    c291_pmap_enter_addr_insns,
+                    0ULL,
+                    "Architectural 16 KiB pmap_enter_options_addr -> L3 PTE"
+                });
+                upsert_binding(opts.external_bindings, {
+                    "_pmap_zero_page",
+                    SymbolProvenanceClassification::WinIOSArchitectural,
+                    {
+                        0xD372C409u, // LSL X9, X0, #14
+                        0x9140112Au, // ADD X10, X9, #0x4000
+                        0xA8817D3Fu, // STP XZR, XZR, [X9], #16
+                        0xEB0A013Fu, // CMP X9, X10
+                        0x54FFFFC3u, // B.LO -8
+                        0xD65F03C0u, // RET
+                    },
+                    0ULL,
+                    "Architectural 16 KiB pmap_zero_page(pn)"
+                });
+                upsert_binding(opts.external_bindings, {
+                    "_csm_address_space_exempt",
+                    SymbolProvenanceClassification::WinIOSArchitectural,
+                    {
+                        0xD2848009u, // MOVZ X9, #0x2400
+                        0xF2A00F09u, // MOVK X9, #0x78, LSL #16
+                        0xEB09001Fu, // CMP X0, X9
+                        0x540000E0u, // B.EQ +28
+                        0xD286A109u, // MOVZ X9, #0x3508
+                        0xF2A00F09u, // MOVK X9, #0x78, LSL #16
+                        0xEB09001Fu, // CMP X0, X9
+                        0x54000060u, // B.EQ +12
+                        0x528005C0u, // MOVZ W0, #46 (KERN_NOT_SUPPORTED)
+                        0xD65F03C0u, // RET
+                        0x52800000u, // MOVZ W0, #0 (KERN_SUCCESS for kernel_pmap)
+                        0xD65F03C0u, // RET
+                    },
+                    0ULL,
+                    "Architectural csm_address_space_exempt: KERN_SUCCESS only for kernel_pmap"
+                });
+                upsert_binding(opts.external_bindings, {
+                    "_current_task_early",
+                    SymbolProvenanceClassification::WinIOSArchitectural,
+                    {
+                        0xD538D080u, // MRS X0, TPIDR_EL1
+                        0xB4000080u, // CBZ X0, +16 (ret 0)
+                        0xF941EC00u, // LDR X0, [X0, #0x3D8] (t_tro)
+                        0xB4000040u, // CBZ X0, +8 (ret 0)
+                        0xF9401000u, // LDR X0, [X0, #0x20] (tro_task)
+                        0xD65F03C0u, // RET
+                    },
+                    0ULL,
+                    "Architectural current_task_early() via TPIDR_EL1->t_tro->tro_task"
+                });
+                upsert_binding(opts.external_bindings, {
+                    "_pmap_init",
+                    SymbolProvenanceClassification::WinIOSArchitectural,
+                    {0xD65F03C0u}, // RET (bounded pmap_init; 16 KiB L3 table pre-staged)
+                    0ULL,
+                    "Architectural bounded pmap_init()"
+                });
+                upsert_binding(opts.external_bindings, {
+                    "_strcmp",
+                    SymbolProvenanceClassification::WinIOSArchitectural,
+                    {
+                        0x38401409u, // LDRB W9, [X0], #1
+                        0x3840142Au, // LDRB W10, [X1], #1
+                        0x6B0A013Fu, // CMP W9, W10
+                        0x54000041u, // B.NE +8
+                        0x35FFFF89u, // CBNZ W9, -16
+                        0x4B0A0120u, // SUB W0, W9, W10
+                        0xD65F03C0u, // RET
+                    },
+                    0ULL,
+                    "Architectural ARM64 strcmp()"
+                });
+                const std::vector<std::uint32_t> strlcpy_insns = {
+                    0xAA0003EBu, // MOV X11, X0
+                    0xD280000Cu, // MOVZ X12, #0
+                    0xB4000142u, // CBZ X2, +40
+                    0xD1000442u, // SUB X2, X2, #1
+                    0x386C6829u, // LDRB W9, [X1, X12]
+                    0x340000C9u, // CBZ W9, +24
+                    0xEB02019Fu, // CMP X12, X2
+                    0x54000082u, // B.HS +16
+                    0x382C6969u, // STRB W9, [X11, X12]
+                    0x9100058Cu, // ADD X12, X12, #1
+                    0x17FFFFFAu, // B -24
+                    0x382C697Fu, // STRB WZR, [X11, X12]
+                    0xAA0C03E0u, // MOV X0, X12
+                    0xD65F03C0u, // RET
+                };
+                upsert_binding(opts.external_bindings, {
+                    "_strlcpy",
+                    SymbolProvenanceClassification::WinIOSArchitectural,
+                    strlcpy_insns,
+                    0ULL,
+                    "Architectural ARM64 strlcpy()"
+                });
+                upsert_binding(opts.external_bindings, {
+                    "___strlcpy_chk",
+                    SymbolProvenanceClassification::WinIOSArchitectural,
+                    strlcpy_insns,
+                    0ULL,
+                    "Architectural ARM64 __strlcpy_chk()"
+                });
+                const std::vector<std::uint32_t> strlcat_insns = {
+                    0xD280000Cu, // MOVZ X12, #0
+                    0xEB02019Fu, // CMP X12, X2
+                    0x540001C2u, // B.HS +56 (ret)
+                    0x386C6809u, // LDRB W9, [X0, X12]
+                    0x34000069u, // CBZ W9, +12 (copy)
+                    0x9100058Cu, // ADD X12, X12, #1
+                    0x17FFFFFBu, // B -20
+                    0xD1000442u, // SUB X2, X2, #1
+                    0x38401429u, // LDRB W9, [X1], #1
+                    0x340000C9u, // CBZ W9, +24 (term)
+                    0xEB02019Fu, // CMP X12, X2
+                    0x54000082u, // B.HS +16 (term)
+                    0x382C6809u, // STRB W9, [X0, X12]
+                    0x9100058Cu, // ADD X12, X12, #1
+                    0x17FFFFFAu, // B -24
+                    0x382C681Fu, // STRB WZR, [X0, X12]
+                    0xAA0C03E0u, // MOV X0, X12
+                    0xD65F03C0u, // RET
+                };
+                upsert_binding(opts.external_bindings, {
+                    "_strlcat",
+                    SymbolProvenanceClassification::WinIOSArchitectural,
+                    strlcat_insns,
+                    0ULL,
+                    "Architectural ARM64 strlcat()"
+                });
+                upsert_binding(opts.external_bindings, {
+                    "___strlcat_chk",
+                    SymbolProvenanceClassification::WinIOSArchitectural,
+                    strlcat_insns,
+                    0ULL,
+                    "Architectural ARM64 __strlcat_chk()"
+                });
+                upsert_binding(opts.external_bindings, {
+                    "_SecureDTLookupEntry",
+                    SymbolProvenanceClassification::WinIOSArchitectural,
+                    {0x12800000u, 0xD65F03C0u}, // MOVN W0, #0; RET (-1 = kError: DT entry absent)
+                    0ULL,
+                    "Architectural SecureDTLookupEntry (no DT override -> default)"
+                });
+                upsert_binding(opts.external_bindings, {
+                    "_SecureDTGetProperty",
+                    SymbolProvenanceClassification::WinIOSArchitectural,
+                    {0x12800000u, 0xD65F03C0u}, // MOVN W0, #0; RET (-1 = kError)
+                    0ULL,
+                    "Architectural SecureDTGetProperty (no DT override)"
+                });
+            } else if (use_c290) {
                 const char* const c290_startup_zero_ret[] = {
                     "_scalable_counter_static_boot_mangle", "_scalable_counter_static_init",
                     "__Z31counter_inc_preemption_disabledPPy", "_current_task_early", "_pmap_clear_noencrypt",
@@ -1800,6 +2013,8 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
                         });
                     }
                 }
+            }
+            if (use_c290) {
                 if (!is_defined_in_inputs("_ml_get_cpu_count")) {
                     upsert_binding(opts.external_bindings, {
                         "_ml_get_cpu_count",
@@ -1935,6 +2150,9 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
     }
 
     auto patch_trampoline_b = [&](const char* sym, std::size_t insn_idx, std::uint64_t target_va) -> bool {
+        if (is_defined_in_inputs(sym)) {
+            return true;
+        }
         std::uint64_t stub_va = 0;
         if (!out_link.find_symbol_va(sym, stub_va)) {
             out_error = std::string("Missing trampoline symbol: ") + sym;
