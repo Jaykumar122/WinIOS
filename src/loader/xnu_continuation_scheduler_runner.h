@@ -26,6 +26,20 @@ struct XnuRunnerConfig {
     bool          use_genuine_c289_vm_pmap_closure{false};
     bool          use_genuine_c290_closure{false};
     bool          use_genuine_c291_closure{false};
+    bool          use_genuine_c292_closure{false};
+};
+
+struct PhysicalPageInventory {
+    std::uint64_t total_pages{0};
+    std::uint64_t resv_low{0};
+    std::uint64_t stolen_meta{0};
+    std::uint64_t managed_global_free{0};
+    std::uint64_t managed_percpu_free{0};
+    std::uint64_t managed_wired_kernel{0};
+    std::uint64_t page_table_pages{0};
+    std::uint64_t resv_high_unallocated{0};
+    std::uint64_t accounted_sum{0};
+    bool          balanced{false};
 };
 
 struct XnuStepExecutionReport {
@@ -73,6 +87,17 @@ public:
                                      std::uint64_t sp_el1,
                                      bool pan_enabled = true,
                                      std::uint8_t daif = 0xFu);
+
+    // Campaign 292: Configure 16 KiB dual-TTBR (TTBR0 identity + 48-bit TTBR1) MMU.
+    static void configure_16k_dual_ttbr_mmu(::CPU& cpu,
+                                            ::Memory& mem,
+                                            std::uint8_t t1sz = 16u);
+
+    // Campaign 292: Compute mutually exclusive physical-page ownership inventory.
+    [[nodiscard]] static PhysicalPageInventory inspect_physical_page_inventory(
+        const ::Memory& mem,
+        const MachOMultiObjectLinkResult& link,
+        const XnuRunnerConfig& cfg);
 
     // Execute from entry_va up to sentinel_va (or max_steps / exception / boundary_vas).
     [[nodiscard]] static XnuStepExecutionReport run_bounded(

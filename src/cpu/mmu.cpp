@@ -118,6 +118,15 @@ bool MMU::validate_descriptor_for_granule(
 
     if (granule == GranuleType::Granule16KB) {
         switch (level) {
+        case 0:
+            if (type_bits == 0x3ULL) {
+                if (out_kind) *out_kind = DescriptorKind::Table;
+                return true;
+            }
+            if (out_kind) *out_kind = DescriptorKind::Invalid;
+            if (out_fault) *out_fault = MmuFaultType::Translation;
+            return false;
+
         case 1:
             if (type_bits == 0x1ULL) {
                 // Level 1 Block (64GB): bits [35:14] must be 0
@@ -396,24 +405,24 @@ std::optional<std::uint64_t> MMU::translate(
 
     std::lock_guard<std::recursive_mutex> tlb_lock(tlb_mutex_);
 
-    // Determine effective VA according to TBI0/TBI1
+    // Determine effective VA according to TBI0/TBI1 and TBID0/TBID1
     const bool is_ttbr1_req = (tcr_el1_ & ((1ULL << 37u) | (1ULL << 38u)))
         ? (((virtual_address >> 55u) & 1u) != 0)
         : ((virtual_address >> 63u) != 0);
     std::uint64_t eff_va = virtual_address;
-    if (!is_ttbr1_req && (tcr_el1_ & (1ULL << 37u))) {
-        eff_va &= 0x00FFFFFFFFFFFFFFULL;
-    } else if (is_ttbr1_req && (tcr_el1_ & (1ULL << 38u))) {
-        eff_va |= 0xFF00000000000000ULL;
+    if (is_tbi_enabled_for(is_ttbr1_req, access)) {
+        eff_va = is_ttbr1_req ? (eff_va | 0xFF00000000000000ULL)
+                              : (eff_va & 0x00FFFFFFFFFFFFFFULL);
     }
 
     std::uint64_t ipa = eff_va;
     if (s1_enabled) {
         bool s1_hit = false;
         if (tlb_enabled_) {
-            // ASID extraction: TCR_EL1.A1 selects TTBR1 vs TTBR0 ASID
+            // ASID extraction: TCR_EL1.A1 selects TTBR1 vs TTBR0 ASID; TCR_EL1.AS selects 8 vs 16 bits
+            const std::uint16_t asid_mask = is_16bit_asid() ? 0xFFFFu : 0x00FFu;
             const std::uint16_t current_asid = static_cast<std::uint16_t>(
-                ((tcr_el1_ & (1ULL << 22u)) ? (ttbr1_el1_ >> 48u) : (ttbr0_el1_ >> 48u)) & 0xFFFFu);
+                ((tcr_el1_ & (1ULL << 22u)) ? (ttbr1_el1_ >> 48u) : (ttbr0_el1_ >> 48u)) & asid_mask);
             const std::uint16_t current_vmid = static_cast<std::uint16_t>((vttbr_el2_ >> 48u) & 0xFFFFu);
 
             for (const auto& entry : tlb_) {
@@ -582,12 +591,11 @@ std::optional<std::uint64_t> MMU::walk_stage1(
         ? (((virtual_address >> 55u) & 1u) != 0)
         : ((virtual_address >> 63u) != 0);
 
-    // Top Byte Ignore (TBI0 / TBI1)
+    // Top Byte Ignore (TBI0 / TBI1 and TBID0 / TBID1)
     std::uint64_t eff_va = virtual_address;
-    if (!is_ttbr1 && (tcr_el1_ & (1ULL << 37u))) {
-        eff_va &= 0x00FFFFFFFFFFFFFFULL;
-    } else if (is_ttbr1 && (tcr_el1_ & (1ULL << 38u))) {
-        eff_va |= 0xFF00000000000000ULL;
+    if (is_tbi_enabled_for(is_ttbr1, access)) {
+        eff_va = is_ttbr1 ? (eff_va | 0xFF00000000000000ULL)
+                          : (eff_va & 0x00FFFFFFFFFFFFFFULL);
     }
 
     // Check EPD0 / EPD1 (Translation Table walk disable)
@@ -616,27 +624,33 @@ std::optional<std::uint64_t> MMU::walk_stage1(
         }
     }
 
-    // ASID selection: TCR_EL1.A1 (bit 22)
+    // ASID selection: TCR_EL1.A1 (bit 22) and TCR_EL1.AS (bit 36)
+    const std::uint16_t asid_mask = is_16bit_asid() ? 0xFFFFu : 0x00FFu;
     const std::uint16_t asid = static_cast<std::uint16_t>(
-        ((tcr_el1_ & (1ULL << 22u)) ? (ttbr1_el1_ >> 48u) : (ttbr0_el1_ >> 48u)) & 0xFFFFu);
+        ((tcr_el1_ & (1ULL << 22u)) ? (ttbr1_el1_ >> 48u) : (ttbr0_el1_ >> 48u)) & asid_mask);
     const std::uint16_t vmid = static_cast<std::uint16_t>((vttbr_el2_ >> 48u) & 0xFFFFu);
+    const unsigned ips_bits = get_ips_bits();
 
     const std::uint64_t ttbr = is_ttbr1 ? ttbr1_el1_ : ttbr0_el1_;
     const auto granule = is_ttbr1 ? get_tg1_granule() : get_tg0_granule();
 
     // Stage 60: 16KB Translation Granule walk
     if (granule == GranuleType::Granule16KB) {
-        if (!validate_table_alignment(ttbr & 0x0000FFFFFFFFFFFFULL, GranuleType::Granule16KB)) {
-            return make_fault(MmuFaultType::Alignment, 1);
-        }
-        std::uint64_t initial_table_pa = ttbr & 0x0000FFFFFFFFC000ULL;
-        std::uint64_t table_pa = initial_table_pa;
-        const std::size_t mem_size = memory.size();
-
-        const unsigned tsz = is_ttbr1
+        unsigned tsz = is_ttbr1
             ? static_cast<unsigned>((tcr_el1_ >> 16u) & 0x3Fu)
             : static_cast<unsigned>(tcr_el1_ & 0x3Fu);
-        const unsigned va_bits = (tsz >= 16u && tsz <= 39u) ? (64u - tsz) : 36u;
+        if (tsz == 0) tsz = 16u;
+        const unsigned va_bits = (tsz >= 16u && tsz <= 39u) ? (64u - tsz) : 48u;
+
+        const std::uint64_t ttbr_pa = ttbr & 0x0000FFFFFFFFFFFFULL;
+        if (!validate_table_alignment(ttbr_pa, GranuleType::Granule16KB)) {
+            return make_fault(MmuFaultType::Alignment, 1u);
+        }
+        std::uint64_t table_pa = ttbr_pa & 0x0000FFFFFFFFC000ULL;
+        const std::size_t mem_size = memory.size();
+        std::uint8_t ap_table = 0;
+        bool uxn_table = false;
+        bool pxn_table = false;
 
         if (va_bits > 36u) {
             std::uint64_t cur_table = table_pa;
@@ -648,9 +662,14 @@ std::optional<std::uint64_t> MMU::walk_stage1(
                     return make_fault(MmuFaultType::ExternalWalk, 0);
                 }
                 const std::uint64_t l0_desc = memory.read_u64(static_cast<std::size_t>(l0_entry_addr));
-                if ((l0_desc & 0x3u) != 0x3u) {
-                    return make_fault(MmuFaultType::Translation, 0);
+                DescriptorKind l0_kind = DescriptorKind::Invalid;
+                MmuFaultType l0_fault = MmuFaultType::Translation;
+                if (!validate_descriptor_for_granule(0, l0_desc, GranuleType::Granule16KB, false, &l0_kind, &l0_fault)) {
+                    return make_fault(l0_fault, 0);
                 }
+                ap_table  |= static_cast<std::uint8_t>((l0_desc >> 61u) & 0x3u);
+                uxn_table |= ((l0_desc >> 60u) & 0x1u) != 0;
+                pxn_table |= ((l0_desc >> 59u) & 0x1u) != 0;
                 cur_table = l0_desc & 0x0000FFFFFFFFC000ULL;
             }
             // Level 1 walk (masked to va_bits so TTBR1 upper-1 bits do not pollute l1_idx)
@@ -661,9 +680,62 @@ std::optional<std::uint64_t> MMU::walk_stage1(
                 return make_fault(MmuFaultType::ExternalWalk, 1);
             }
             const std::uint64_t l1_desc = memory.read_u64(static_cast<std::size_t>(l1_entry_addr));
-            if ((l1_desc & 0x3u) != 0x3u) {
-                return make_fault(MmuFaultType::Translation, 1);
+            DescriptorKind l1_kind = DescriptorKind::Invalid;
+            MmuFaultType l1_fault = MmuFaultType::Translation;
+            if (!validate_descriptor_for_granule(1, l1_desc, GranuleType::Granule16KB, false, &l1_kind, &l1_fault)) {
+                return make_fault(l1_fault, 1);
             }
+            if (l1_kind == DescriptorKind::Block) {
+                if (((l1_desc >> 10u) & 0x1u) == 0) return make_fault(MmuFaultType::AccessFlag, 1);
+                std::uint8_t ap = static_cast<std::uint8_t>((l1_desc >> 6u) & 0x3u);
+                if (ap_table & 0x1u) ap |= 0x2u;
+                if (ap_table & 0x2u) ap &= ~0x1u;
+                const bool el0_acc = (ap & 0x1u) != 0;
+                const bool read_only = (ap & 0x2u) != 0;
+                if (current_el == 0 && !el0_acc) return make_fault(MmuFaultType::Permission, 1);
+                if (access == AccessKind::Write && read_only) return make_fault(MmuFaultType::Permission, 1);
+                bool uxn = ((l1_desc >> 54u) & 0x1u) != 0 || uxn_table;
+                bool pxn = ((l1_desc >> 53u) & 0x1u) != 0 || pxn_table;
+                if (is_wxn_enabled() && !read_only) {
+                    uxn = true;
+                    pxn = true;
+                }
+                if (access == AccessKind::Execute) {
+                    if (current_el == 0 && uxn) return make_fault(MmuFaultType::Permission, 1);
+                    if (current_el == 1 && pxn) return make_fault(MmuFaultType::Permission, 1);
+                }
+                const std::uint64_t block_pa = (l1_desc & 0x0000FFF000000000ULL) | (eff_va & 0x0000000FFFFFFFFFULL);
+                if (ips_bits < 48u && (block_pa >> ips_bits) != 0ULL) {
+                    return make_fault(MmuFaultType::AddressSize, 1);
+                }
+                const std::uint8_t attr_idx = static_cast<std::uint8_t>((l1_desc >> 2u) & 7u);
+                const std::uint8_t attr_byte = get_mair_attribute(attr_idx);
+                const bool is_dev = is_device_attribute(attr_byte);
+                if (out_is_device) *out_is_device = is_dev;
+                if (tlb_enabled_) {
+                    TlbEntry entry;
+                    entry.valid = true;
+                    entry.virtual_page = (eff_va & 0xFFFFFFF000000000ULL) >> 12u;
+                    entry.physical_page = (block_pa & 0xFFFFFFF000000000ULL) >> 12u;
+                    entry.page_mask = 0xFFFFFFF000000000ULL;
+                    entry.asid = asid;
+                    entry.vmid = vmid;
+                    entry.el0_accessible = el0_acc;
+                    entry.writable = !read_only;
+                    entry.executable_el0 = !uxn;
+                    entry.executable_el1 = !pxn;
+                    entry.non_global = ((l1_desc >> 11u) & 1u) != 0;
+                    entry.attr_indx = attr_idx;
+                    entry.shareability = static_cast<std::uint8_t>((l1_desc >> 8u) & 3u);
+                    entry.is_device = is_dev;
+                    if (tlb_.size() >= kTlbSize) tlb_.erase(tlb_.begin());
+                    tlb_.push_back(entry);
+                }
+                return block_pa;
+            }
+            ap_table  |= static_cast<std::uint8_t>((l1_desc >> 61u) & 0x3u);
+            uxn_table |= ((l1_desc >> 60u) & 0x1u) != 0;
+            pxn_table |= ((l1_desc >> 59u) & 0x1u) != 0;
             table_pa = l1_desc & 0x0000FFFFFFFFC000ULL;
         }
 
@@ -682,13 +754,15 @@ std::optional<std::uint64_t> MMU::walk_stage1(
 
         if (l2_kind == DescriptorKind::Block) {
             if (((l2_desc >> 10u) & 0x1u) == 0) return make_fault(MmuFaultType::AccessFlag, 2);
-            const std::uint8_t ap = static_cast<std::uint8_t>((l2_desc >> 6u) & 0x3u);
+            std::uint8_t ap = static_cast<std::uint8_t>((l2_desc >> 6u) & 0x3u);
+            if (ap_table & 0x1u) ap |= 0x2u;
+            if (ap_table & 0x2u) ap &= ~0x1u;
             const bool el0_acc = (ap & 0x1u) != 0;
             const bool read_only = (ap & 0x2u) != 0;
             if (current_el == 0 && !el0_acc) return make_fault(MmuFaultType::Permission, 2);
             if (access == AccessKind::Write && read_only) return make_fault(MmuFaultType::Permission, 2);
-            bool uxn = ((l2_desc >> 54u) & 0x1u) != 0;
-            bool pxn = ((l2_desc >> 53u) & 0x1u) != 0;
+            bool uxn = ((l2_desc >> 54u) & 0x1u) != 0 || uxn_table;
+            bool pxn = ((l2_desc >> 53u) & 0x1u) != 0 || pxn_table;
             if (is_wxn_enabled() && !read_only) {
                 uxn = true;
                 pxn = true;
@@ -697,12 +771,14 @@ std::optional<std::uint64_t> MMU::walk_stage1(
                 if (current_el == 0 && uxn) return make_fault(MmuFaultType::Permission, 2);
                 if (current_el == 1 && pxn) return make_fault(MmuFaultType::Permission, 2);
             }
+            const std::uint64_t block_pa = (l2_desc & 0x0000FFFFFE000000ULL) | (eff_va & 0x01FFFFFFULL);
+            if (ips_bits < 48u && (block_pa >> ips_bits) != 0ULL) {
+                return make_fault(MmuFaultType::AddressSize, 2);
+            }
             const std::uint8_t attr_idx = static_cast<std::uint8_t>((l2_desc >> 2u) & 7u);
             const std::uint8_t attr_byte = get_mair_attribute(attr_idx);
             const bool is_dev = is_device_attribute(attr_byte);
             if (out_is_device) *out_is_device = is_dev;
-
-            const std::uint64_t block_pa = (l2_desc & 0x0000FFFFFE000000ULL) | (eff_va & 0x01FFFFFFULL);
             if (tlb_enabled_) {
                 TlbEntry entry;
                 entry.valid = true;
@@ -726,6 +802,9 @@ std::optional<std::uint64_t> MMU::walk_stage1(
         }
 
         // Level 3 (16KB page)
+        ap_table  |= static_cast<std::uint8_t>((l2_desc >> 61u) & 0x3u);
+        uxn_table |= ((l2_desc >> 60u) & 0x1u) != 0;
+        pxn_table |= ((l2_desc >> 59u) & 0x1u) != 0;
         const std::uint64_t l3_table_pa = l2_desc & 0x0000FFFFFFFFC000ULL;
         const std::uint64_t l3_idx = (eff_va >> 14u) & 0x7FFu;
         const std::uint64_t l3_entry_addr = l3_table_pa + l3_idx * 8u;
@@ -739,13 +818,15 @@ std::optional<std::uint64_t> MMU::walk_stage1(
             return make_fault(l3_fault, 3);
         }
         if (((l3_desc >> 10u) & 0x1u) == 0) return make_fault(MmuFaultType::AccessFlag, 3);
-        const std::uint8_t ap = static_cast<std::uint8_t>((l3_desc >> 6u) & 0x3u);
+        std::uint8_t ap = static_cast<std::uint8_t>((l3_desc >> 6u) & 0x3u);
+        if (ap_table & 0x1u) ap |= 0x2u;
+        if (ap_table & 0x2u) ap &= ~0x1u;
         const bool el0_acc = (ap & 0x1u) != 0;
         const bool read_only = (ap & 0x2u) != 0;
         if (current_el == 0 && !el0_acc) return make_fault(MmuFaultType::Permission, 3);
         if (access == AccessKind::Write && read_only) return make_fault(MmuFaultType::Permission, 3);
-        bool uxn = ((l3_desc >> 54u) & 0x1u) != 0;
-        bool pxn = ((l3_desc >> 53u) & 0x1u) != 0;
+        bool uxn = ((l3_desc >> 54u) & 0x1u) != 0 || uxn_table;
+        bool pxn = ((l3_desc >> 53u) & 0x1u) != 0 || pxn_table;
         if (is_wxn_enabled() && !read_only) {
             uxn = true;
             pxn = true;
@@ -754,12 +835,15 @@ std::optional<std::uint64_t> MMU::walk_stage1(
             if (current_el == 0 && uxn) return make_fault(MmuFaultType::Permission, 3);
             if (current_el == 1 && pxn) return make_fault(MmuFaultType::Permission, 3);
         }
+        const std::uint64_t page_pa = (l3_desc & 0x0000FFFFFFFFC000ULL) | (eff_va & 0x3FFFULL);
+        if (ips_bits < 48u && (page_pa >> ips_bits) != 0ULL) {
+            return make_fault(MmuFaultType::AddressSize, 3);
+        }
         const std::uint8_t attr_idx = static_cast<std::uint8_t>((l3_desc >> 2u) & 7u);
         const std::uint8_t attr_byte = get_mair_attribute(attr_idx);
         const bool is_dev = is_device_attribute(attr_byte);
         if (out_is_device) *out_is_device = is_dev;
 
-        const std::uint64_t page_pa = (l3_desc & 0x0000FFFFFFFFC000ULL) | (eff_va & 0x3FFFULL);
         if (tlb_enabled_) {
             TlbEntry entry;
             entry.valid = true;

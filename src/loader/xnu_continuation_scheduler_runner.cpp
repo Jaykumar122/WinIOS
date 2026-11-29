@@ -149,6 +149,219 @@ void upsert_binding(std::vector<BoundedExternalBinding>& bindings, BoundedExtern
     bindings.push_back(std::move(b));
 }
 
+// Campaign 292: Architectural 16 KiB dual-TTBR (TTBR0 + 48/47/39-bit TTBR1)
+// dynamic page-table-page allocator & pmap_enter machine-code generators.
+std::uint32_t encode_b(std::size_t from_idx, std::size_t to_idx) {
+    const std::int64_t diff = static_cast<std::int64_t>(to_idx) - static_cast<std::int64_t>(from_idx);
+    return 0x14000000u | (static_cast<std::uint32_t>(diff) & 0x03FFFFFFu);
+}
+
+std::uint32_t encode_b_cond(std::size_t from_idx, std::size_t to_idx, std::uint32_t cond) {
+    const std::int64_t diff = static_cast<std::int64_t>(to_idx) - static_cast<std::int64_t>(from_idx);
+    return 0x54000000u | ((static_cast<std::uint32_t>(diff) & 0x7FFFFu) << 5u) | (cond & 0xFu);
+}
+
+std::uint32_t encode_cbz(std::size_t from_idx, std::size_t to_idx, std::uint32_t reg) {
+    const std::int64_t diff = static_cast<std::int64_t>(to_idx) - static_cast<std::int64_t>(from_idx);
+    return 0xB4000000u | ((static_cast<std::uint32_t>(diff) & 0x7FFFFu) << 5u) | (reg & 0x1Fu);
+}
+
+std::uint32_t encode_tbnz(std::size_t from_idx, std::size_t to_idx, std::uint32_t reg, std::uint32_t bit) {
+    const std::int64_t diff = static_cast<std::int64_t>(to_idx) - static_cast<std::int64_t>(from_idx);
+    const std::uint32_t b5 = (bit >> 5u) & 1u;
+    const std::uint32_t b40 = bit & 0x1Fu;
+    return 0x37000000u | (b5 << 31u) | (b40 << 19u) | ((static_cast<std::uint32_t>(diff) & 0x3FFFu) << 5u) | (reg & 0x1Fu);
+}
+
+std::vector<std::uint32_t> build_c292_pmap_pages_alloc_insns() {
+    std::vector<std::uint32_t> c;
+    c.push_back(0xD2868A09u); // MOVZ X9, #0x3450
+    c.push_back(0xF2A00F09u); // MOVK X9, #0x78, LSL #16
+    c.push_back(0xF940012Au); // LDR X10, [X9, #0]  (next_pn)
+    c.push_back(0xF940052Bu); // LDR X11, [X9, #8]  (end_pn)
+    c.push_back(0xEB0B015Fu); // CMP X10, X11
+    const std::size_t bhs_fail = c.size();
+    c.push_back(0u);          // B.HS fail (cond=2)
+    c.push_back(0x9100054Cu); // ADD X12, X10, #1
+    c.push_back(0xF900012Cu); // STR X12, [X9, #0]
+    c.push_back(0xF940092Cu); // LDR X12, [X9, #16] (alloc_cnt)
+    c.push_back(0x9100058Cu); // ADD X12, X12, #1
+    c.push_back(0xF900092Cu); // STR X12, [X9, #16]
+    c.push_back(0xD372C54Au); // LSL X10, X10, #14  (pa = pn << 14)
+    c.push_back(0xAA0A03EDu); // MOV X13, X10
+    c.push_back(0x9140114Eu); // ADD X14, X10, #0x4000
+    c.push_back(0xA8817DBFu); // STP XZR, XZR, [X13], #16
+    c.push_back(0xEB0E01BFu); // CMP X13, X14
+    c.push_back(0x54FFFFC3u); // B.LO -8
+    c.push_back(0xF900000Au); // STR X10, [X0]
+    c.push_back(0x52800000u); // MOVZ W0, #0
+    c.push_back(0xD65F03C0u); // RET
+    const std::size_t fail_idx = c.size();
+    c[bhs_fail] = encode_b_cond(bhs_fail, fail_idx, 2u);
+    c.push_back(0xF9400D2Cu); // LDR X12, [X9, #24] (fail_cnt)
+    c.push_back(0x9100058Cu); // ADD X12, X12, #1
+    c.push_back(0xF9000D2Cu); // STR X12, [X9, #24]
+    c.push_back(0x52800040u); // MOVZ W0, #2 (KERN_RESOURCE_SHORTAGE)
+    c.push_back(0xD65F03C0u); // RET
+    return c;
+}
+
+std::vector<std::uint32_t> build_c292_pmap_enter_insns(bool addr_mode) {
+    std::vector<std::uint32_t> c;
+    std::vector<std::size_t> call_sites;
+    std::vector<std::size_t> fail_sites;
+
+    auto emit_walk_or_alloc = [&](std::vector<std::size_t>* opt_block_hit = nullptr) {
+        c.push_back(0xF86C792Au); // LDR X10, [X9, X12, LSL #3]
+        c.push_back(0x9240054Eu); // AND X14, X10, #3
+        c.push_back(0xF1000DDFu); // CMP X14, #3
+        const std::size_t beq_follow = c.size();
+        c.push_back(0u);          // B.EQ follow (cond=0)
+        if (opt_block_hit) {
+            c.push_back(0xF10005DFu); // CMP X14, #1
+            opt_block_hit->push_back(c.size());
+            c.push_back(0u);          // B.EQ success_ret (cond=0)
+        }
+        c.push_back(0x1000004Fu); // ADR X15, .+8
+        call_sites.push_back(c.size());
+        c.push_back(0u);          // B alloc_sub
+        fail_sites.push_back(c.size());
+        c.push_back(0u);          // CBZ X10, alloc_fail
+        c.push_back(0xB240054Eu); // ORR X14, X10, #3
+        c.push_back(0xF82C792Eu); // STR X14, [X9, X12, LSL #3]
+        c.push_back(0xAA0A03E9u); // MOV X9, X10
+        const std::size_t b_done = c.size();
+        c.push_back(0u);          // B done
+        const std::size_t follow_idx = c.size();
+        c[beq_follow] = encode_b_cond(beq_follow, follow_idx, 0u);
+        c.push_back(0xD34EFD49u); // LSR X9, X10, #14 (Rn=10: 10<<5=0x140)
+        c.push_back(0xD372C529u); // LSL X9, X9, #14  (Rn=9: 9<<5=0x120)
+        c.push_back(0xD370BD29u); // LSL X9, X9, #16  (Rn=9)
+        c.push_back(0xD350FD29u); // LSR X9, X9, #16  (Rn=9)
+        const std::size_t done_idx = c.size();
+        c[b_done] = encode_b(b_done, done_idx);
+    };
+
+    if (addr_mode) {
+        c.push_back(0xD34EFC42u); // LSR X2, X2, #14
+    }
+    const std::size_t tbnz_ttbr1 = c.size();
+    c.push_back(0u); // TBNZ X1, #55, ttbr1
+
+    std::vector<std::size_t> block_hits;
+    c.push_back(0xD5382009u); // MRS X9, TTBR0_EL1
+    c.push_back(0xD370BD29u); // LSL X9, X9, #16 (Rn=9)
+    c.push_back(0xD350FD29u); // LSR X9, X9, #16 (Rn=9)
+    c.push_back(0xD34EFD29u); // LSR X9, X9, #14 (Rn=9)
+    c.push_back(0xD372C529u); // LSL X9, X9, #14 (Rn=9)
+    c.push_back(0xD3598C2Cu); // UBFX X12, X1, #25, #11 (immr=25, imms=35)
+    emit_walk_or_alloc(&block_hits);
+    const std::size_t b_l3_from_ttbr0 = c.size();
+    c.push_back(0u); // B l3_ready
+
+    const std::size_t ttbr1_idx = c.size();
+    c[tbnz_ttbr1] = encode_tbnz(tbnz_ttbr1, ttbr1_idx, 1u, 55u);
+    c.push_back(0xD5382029u); // MRS X9, TTBR1_EL1
+    c.push_back(0xD370BD29u); // LSL X9, X9, #16 (Rn=9)
+    c.push_back(0xD350FD29u); // LSR X9, X9, #16 (Rn=9)
+    c.push_back(0xD346FD29u); // LSR X9, X9, #6  (Rn=9)
+    c.push_back(0xD37AE529u); // LSL X9, X9, #6  (Rn=9)
+    c.push_back(0xD538204Du); // MRS X13, TCR_EL1
+    c.push_back(0xD35055ADu); // UBFX X13, X13, #16, #6
+    const std::size_t cbz_t1sz0 = c.size();
+    c.push_back(0u);          // CBZ X13, do_l0
+    c.push_back(0xF10041BFu); // CMP X13, #16
+    const std::size_t bne_skip_l0 = c.size();
+    c.push_back(0u);          // B.NE skip_l0
+    const std::size_t do_l0_idx = c.size();
+    c[cbz_t1sz0] = encode_cbz(cbz_t1sz0, do_l0_idx, 13u);
+    c.push_back(0xD36FBC2Cu); // UBFX X12, X1, #47, #1 (immr=47, imms=47)
+    emit_walk_or_alloc();
+
+    const std::size_t skip_l0_idx = c.size();
+    c[bne_skip_l0] = encode_b_cond(bne_skip_l0, skip_l0_idx, 1u);
+    c.push_back(0xD364B82Cu); // UBFX X12, X1, #36, #11
+    c.push_back(0xF10045BFu); // CMP X13, #17
+    const std::size_t bls_l1_full = c.size();
+    c.push_back(0u);          // B.LS l1_idx_ready
+    c.push_back(0xD280038Eu); // MOVZ X14, #28
+    c.push_back(0xCB0D01CEu); // SUB X14, X14, X13
+    c.push_back(0xD280002Fu); // MOVZ X15, #1
+    c.push_back(0x9ACE21EFu); // LSL X15, X15, X14
+    c.push_back(0xD10005EFu); // SUB X15, X15, #1
+    c.push_back(0x8A0F018Cu); // AND X12, X12, X15
+    const std::size_t l1_idx_ready = c.size();
+    c[bls_l1_full] = encode_b_cond(bls_l1_full, l1_idx_ready, 9u);
+    emit_walk_or_alloc();
+
+    c.push_back(0xD3598C2Cu); // UBFX X12, X1, #25, #11 (immr=25, imms=35)
+    emit_walk_or_alloc();
+
+    const std::size_t l3_ready_idx = c.size();
+    c[b_l3_from_ttbr0] = encode_b(b_l3_from_ttbr0, l3_ready_idx);
+    c.push_back(0xD34E602Cu); // UBFX X12, X1, #14, #11
+    c.push_back(0xD372C44Bu); // LSL X11, X2, #14
+    c.push_back(0xD280E06Eu); // MOVZ X14, #0x703
+    c.push_back(0xAA0E016Bu); // ORR X11, X11, X14
+    c.push_back(0x37080043u); // TBNZ W3, #1, +8
+    c.push_back(0xB279016Bu); // ORR X11, X11, #0x80
+    c.push_back(0x37100063u); // TBNZ W3, #2, +12
+    c.push_back(0xD2E00C0Eu); // MOVZ X14, #0x0060, LSL #48
+    c.push_back(0xAA0E016Bu); // ORR X11, X11, X14
+    c.push_back(0xF82C792Bu); // STR X11, [X9, X12, LSL #3]
+    c.push_back(0xD5033B9Fu); // DSB ISH
+    c.push_back(0xD34CFC2Eu); // LSR X14, X1, #12
+    c.push_back(0xD508836Eu); // TLBI VAAE1IS, X14
+    c.push_back(0xD5033B9Fu); // DSB ISH
+    c.push_back(0xD5033FDFu); // ISB
+
+    const std::size_t success_idx = c.size();
+    for (std::size_t bh : block_hits) {
+        c[bh] = encode_b_cond(bh, success_idx, 0u);
+    }
+    c.push_back(0x52800000u); // MOVZ W0, #0
+    c.push_back(0xD65F03C0u); // RET
+
+    const std::size_t fail_idx = c.size();
+    for (std::size_t fs_idx : fail_sites) {
+        c[fs_idx] = encode_cbz(fs_idx, fail_idx, 10u);
+    }
+    c.push_back(0x52800040u); // MOVZ W0, #2
+    c.push_back(0xD65F03C0u); // RET
+
+    const std::size_t alloc_sub_idx = c.size();
+    for (std::size_t cs : call_sites) {
+        c[cs] = encode_b(cs, alloc_sub_idx);
+    }
+    c.push_back(0xD2868A0Au); // MOVZ X10, #0x3450
+    c.push_back(0xF2A00F0Au); // MOVK X10, #0x78, LSL #16
+    c.push_back(0xF940014Bu); // LDR X11, [X10, #0]
+    c.push_back(0xF940054Eu); // LDR X14, [X10, #8]
+    c.push_back(0xEB0E017Fu); // CMP X11, X14
+    const std::size_t sub_bhs_fail = c.size();
+    c.push_back(0u);          // B.HS sub_fail
+    c.push_back(0x9100056Eu); // ADD X14, X11, #1
+    c.push_back(0xF900014Eu); // STR X14, [X10, #0]
+    c.push_back(0xF940094Eu); // LDR X14, [X10, #16]
+    c.push_back(0x910005CEu); // ADD X14, X14, #1
+    c.push_back(0xF900094Eu); // STR X14, [X10, #16]
+    c.push_back(0xD372C56Au); // LSL X10, X11, #14
+    c.push_back(0xAA0A03EBu); // MOV X11, X10
+    c.push_back(0x9140114Eu); // ADD X14, X10, #0x4000
+    c.push_back(0xA8817D7Fu); // STP XZR, XZR, [X11], #16
+    c.push_back(0xEB0E017Fu); // CMP X11, X14
+    c.push_back(0x54FFFFC3u); // B.LO -8
+    c.push_back(0xD61F01E0u); // BR X15
+    const std::size_t sub_fail_idx = c.size();
+    c[sub_bhs_fail] = encode_b_cond(sub_bhs_fail, sub_fail_idx, 2u);
+    c.push_back(0xF9400D4Eu); // LDR X14, [X10, #24]
+    c.push_back(0x910005CEu); // ADD X14, X14, #1
+    c.push_back(0xF9000D4Eu); // STR X14, [X10, #24]
+    c.push_back(0xD280000Au); // MOVZ X10, #0
+    c.push_back(0xD61F01E0u); // BR X15
+    return c;
+}
+
 } // namespace
 
 bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
@@ -157,7 +370,8 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
     ::Memory& out_mem,
     std::string& out_error) {
 
-    const bool use_c291 = cfg.use_genuine_c291_closure;
+    const bool use_c292 = cfg.use_genuine_c292_closure;
+    const bool use_c291 = cfg.use_genuine_c291_closure || use_c292;
     const bool use_c290 = cfg.use_genuine_c290_closure || use_c291;
     const bool use_c289 = cfg.use_genuine_c289_vm_pmap_closure || use_c290;
     const bool use_bootstrap = cfg.use_genuine_bootstrap_and_subsystems || use_c289;
@@ -300,6 +514,20 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
         for (const auto& entry : c291_objs) {
             const std::string abs_p = std::string("D:/WinISO26/xnu_probe_isolated/gen_build/C291_BOOTSTRAP/") + entry[1];
             const std::string rel_p = std::string("../../xnu_probe_isolated/gen_build/C291_BOOTSTRAP/") + entry[1];
+            specs.push_back({entry[0], find_xnu_artifact({abs_p.c_str(), rel_p.c_str()}), true});
+        }
+    }
+    if (use_c292) {
+        static const char* const c292_objs[][2] = {
+            {"xnu-10002.1.13/osfmk/kern/ipc_host.o", "osfmk_kern_ipc_host.o"},
+            {"xnu-10002.1.13/osfmk/kern/ux_handler.o", "osfmk_kern_ux_handler.o"},
+            {"xnu-10002.1.13/osfmk/ipc/ipc_mqueue.o", "osfmk_ipc_ipc_mqueue.o"},
+            {"xnu-10002.1.13/osfmk/kern/host.o", "osfmk_kern_host.o"},
+            {"xnu-10002.1.13/osfmk/kern/host_notify.o", "osfmk_kern_host_notify.o"},
+        };
+        for (const auto& entry : c292_objs) {
+            const std::string abs_p = std::string("D:/WinISO26/xnu_probe_isolated/gen_build/C292_BOOTSTRAP/") + entry[1];
+            const std::string rel_p = std::string("../../xnu_probe_isolated/gen_build/C292_BOOTSTRAP/") + entry[1];
             specs.push_back({entry[0], find_xnu_artifact({abs_p.c_str(), rel_p.c_str()}), true});
         }
     }
@@ -1759,7 +1987,7 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
             upsert_binding(opts.external_bindings, {
                 "_pmap_next_page_hi",
                 SymbolProvenanceClassification::WinIOSArchitectural,
-                use_c290 ? pmap_next_hi_insns : pmap_next_insns,
+                (use_c290 && !use_c292) ? pmap_next_hi_insns : pmap_next_insns,
                 0ULL,
                 "Architectural 16 KiB pmap_next_page_hi(pn, might_free)"
             });
@@ -1840,6 +2068,73 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
                     0ULL,
                     "Architectural 16 KiB pmap_enter_options_addr -> L3 PTE"
                 });
+                if (use_c292) {
+                    const auto c292_enter = build_c292_pmap_enter_insns(false);
+                    const auto c292_enter_addr = build_c292_pmap_enter_insns(true);
+                    const auto c292_pt_alloc = build_c292_pmap_pages_alloc_insns();
+                    upsert_binding(opts.external_bindings, {
+                        "_pmap_enter",
+                        SymbolProvenanceClassification::WinIOSArchitectural,
+                        c292_enter,
+                        0ULL,
+                        "C292 dynamic dual-TTBR 16 KiB pmap_enter"
+                    });
+                    upsert_binding(opts.external_bindings, {
+                        "_pmap_enter_options",
+                        SymbolProvenanceClassification::WinIOSArchitectural,
+                        c292_enter,
+                        0ULL,
+                        "C292 dynamic dual-TTBR 16 KiB pmap_enter_options"
+                    });
+                    upsert_binding(opts.external_bindings, {
+                        "_pmap_enter_options_addr",
+                        SymbolProvenanceClassification::WinIOSArchitectural,
+                        c292_enter_addr,
+                        0ULL,
+                        "C292 dynamic dual-TTBR 16 KiB pmap_enter_options_addr"
+                    });
+                    upsert_binding(opts.external_bindings, {
+                        "_pmap_pages_alloc_zeroed",
+                        SymbolProvenanceClassification::WinIOSArchitectural,
+                        c292_pt_alloc,
+                        0ULL,
+                        "C292 dynamic 16 KiB PT page allocator"
+                    });
+                    upsert_binding(opts.external_bindings, {
+                        "_pmap_pages_free",
+                        SymbolProvenanceClassification::WinIOSArchitectural,
+                        {0x52800000u, 0xD65F03C0u}, // MOVZ W0, #0; RET
+                        0ULL,
+                        "C292 PT page free no-op"
+                    });
+                    if (!is_defined_in_inputs("_klist_init")) {
+                        upsert_binding(opts.external_bindings, {
+                            "_klist_init",
+                            SymbolProvenanceClassification::WinIOSArchitectural,
+                            {0xF900001Fu, 0xD65F03C0u}, // STR XZR, [X0]; RET
+                            0ULL,
+                            "Architectural klist_init(struct klist *)"
+                        });
+                    }
+                    if (!is_defined_in_inputs("_ipc_kmsg_delayed_destroy_queue")) {
+                        upsert_binding(opts.external_bindings, {
+                            "_ipc_kmsg_delayed_destroy_queue",
+                            SymbolProvenanceClassification::TestHarnessStub,
+                            {0xD2800000u, 0xD65F03C0u}, // MOVZ X0, #0; RET
+                            0ULL,
+                            "C292 empty kmsg delayed-destroy compatibility no-op"
+                        });
+                    }
+                    if (!is_defined_in_inputs("_zone_enable_caching")) {
+                        upsert_binding(opts.external_bindings, {
+                            "_zone_enable_caching",
+                            SymbolProvenanceClassification::TestHarnessStub,
+                            {0xD2800000u, 0xD65F03C0u}, // MOVZ X0, #0; RET
+                            0ULL,
+                            "C292 zone_enable_caching compatibility no-op"
+                        });
+                    }
+                }
                 upsert_binding(opts.external_bindings, {
                     "_pmap_zero_page",
                     SymbolProvenanceClassification::WinIOSArchitectural,
@@ -2279,7 +2574,13 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
         const std::uint64_t boot_mem_sz = use_c290 ? static_cast<std::uint64_t>(cfg.ram_size_bytes) : 0x08000000ULL;
         out_mem.write_u64(static_cast<std::size_t>(0x00783590ULL + 0x18ULL - bias), boot_mem_sz); // memSize
         out_mem.write_u64(static_cast<std::size_t>(0x00783590ULL + 0x20ULL - bias), 0x00800000ULL); // topOfKernelData
-        if (use_c290) {
+        if (use_c292) {
+            out_mem.write_u64(static_cast<std::size_t>(0x00783300ULL - bias), boot_mem_sz); // max_mem / sane_size
+            out_mem.write_u64(static_cast<std::size_t>(kC292PtPoolStateVa + 0x00ULL - bias), kC292PtReserveStartPn);
+            out_mem.write_u64(static_cast<std::size_t>(kC292PtPoolStateVa + 0x08ULL - bias), kC292PtReserveEndPn);
+            out_mem.write_u64(static_cast<std::size_t>(kC292PtPoolStateVa + 0x10ULL - bias), 0ULL);
+            out_mem.write_u64(static_cast<std::size_t>(kC292PtPoolStateVa + 0x18ULL - bias), 0ULL);
+        } else if (use_c290) {
             out_mem.write_u64(static_cast<std::size_t>(0x00783300ULL - bias), boot_mem_sz); // max_mem / sane_size
             out_mem.write_u64(static_cast<std::size_t>(0x00783450ULL - bias), 0x300ULL);    // high-steal pool start
             out_mem.write_u64(static_cast<std::size_t>(0x00783458ULL - bias), 0x2000ULL);   // high-steal pool end (virtual steal PFNs for pmap_enter)
@@ -2557,6 +2858,98 @@ std::uint64_t XnuContinuationSchedulerRunner::sign_xnu_pointer(
         ? ((slot_va & 0x0000FFFFFFFFFFFFULL) | (static_cast<std::uint64_t>(diversifier) << 48u))
         : static_cast<std::uint64_t>(diversifier);
     return pac.sign_pointer(target_va, mod, key_type);
+}
+
+void XnuContinuationSchedulerRunner::configure_16k_dual_ttbr_mmu(
+    ::CPU& cpu,
+    ::Memory& mem,
+    std::uint8_t t1sz) {
+    using namespace winios::kernel::xnu_abi;
+    // Zero root tables
+    for (std::uint64_t off = 0; off < 0x4000ULL; off += 8ULL) {
+        mem.write_u64(static_cast<std::size_t>(kC292Ttbr0RootVa + off), 0ULL);
+        mem.write_u64(static_cast<std::size_t>(kC292Ttbr1L1Va + off), 0ULL);
+        mem.write_u64(static_cast<std::size_t>(kC292Ttbr1L0Va + off), 0ULL);
+    }
+    // TTBR0 L2[0] = 32 MiB identity block covering [0..32 MiB)
+    mem.write_u64(static_cast<std::size_t>(kC292Ttbr0RootVa), 0x0000000000000401ULL);
+    if (t1sz == 16u || t1sz == 0u) {
+        // 48-bit TTBR1: L0[1] -> L1 root
+        mem.write_u64(static_cast<std::size_t>(kC292Ttbr1L0Va + 8ULL), kC292Ttbr1L1Va | 0x3ULL);
+        cpu.set_ttbr1_el1(kC292Ttbr1L0Va);
+    } else {
+        cpu.set_ttbr1_el1(kC292Ttbr1L1Va);
+    }
+    cpu.set_ttbr0_el1(kC292Ttbr0RootVa);
+    cpu.set_mair_el1(0x00000000000000FFULL);
+    // TG1=16K (1<<30), T1SZ, TG0=16K (2<<14), T0SZ=28, IPS=40-bit (2<<32), AS=16-bit (1<<36), A1=TTBR1 (1<<22)
+    const std::uint64_t tcr = (1ULL << 30u) | (static_cast<std::uint64_t>(t1sz & 0x3Fu) << 16u) |
+                              (2ULL << 14u) | 28ULL |
+                              (2ULL << 32u) | (1ULL << 36u) | (1ULL << 22u);
+    cpu.set_tcr_el1(tcr);
+    cpu.set_sctlr_el1(cpu.get_sctlr_el1() | 1ULL);
+}
+
+PhysicalPageInventory XnuContinuationSchedulerRunner::inspect_physical_page_inventory(
+    const ::Memory& mem,
+    const MachOMultiObjectLinkResult& link,
+    const XnuRunnerConfig& cfg) {
+    using namespace winios::kernel::xnu_abi;
+    PhysicalPageInventory inv{};
+    inv.total_pages = static_cast<std::uint64_t>(cfg.ram_size_bytes) / kArmPgBytes;
+    inv.resv_low = kC289DefaultPhysStartPn; // 512 (0x000..0x1FF)
+
+    std::uint64_t free_va = 0, wire_va = 0, stolen_va = 0, pcpu_free_va = 0;
+    (void)link.find_symbol_va("_vm_page_free_count", free_va);
+    (void)link.find_symbol_va("_vm_page_wire_count", wire_va);
+    (void)link.find_symbol_va("_vm_page_stolen_count", stolen_va);
+    (void)link.find_symbol_va("_percpu_slot_free_pages", pcpu_free_va);
+
+    const std::uint64_t bias = cfg.virtual_base_bias;
+    inv.stolen_meta = (stolen_va != 0) ? mem.read_u32(static_cast<std::size_t>(stolen_va - bias)) : 0ULL;
+    inv.managed_global_free = (free_va != 0) ? mem.read_u32(static_cast<std::size_t>(free_va - bias)) : 0ULL;
+
+    if (pcpu_free_va != 0) {
+        std::uint64_t cur = mem.read_u64(static_cast<std::size_t>(pcpu_free_va - bias));
+        std::uint64_t guard = 0;
+        while (cur != 0 && cur >= bias && (cur - bias + 8ULL) <= mem.size() && guard < inv.total_pages) {
+            ++inv.managed_percpu_free;
+            cur = mem.read_u64(static_cast<std::size_t>(cur - bias));
+            ++guard;
+        }
+    }
+
+    const std::uint64_t pt_alloc = mem.read_u64(static_cast<std::size_t>(kC292PtPoolStateVa + 0x10ULL - bias));
+    inv.page_table_pages = cfg.use_genuine_c292_closure ? pt_alloc : 0ULL;
+    const std::uint64_t resv_high_total = (inv.total_pages > kC292PtReserveStartPn)
+        ? (inv.total_pages - kC292PtReserveStartPn) : 0ULL; // 256 (0x300..0x3FF)
+    std::uint64_t hi_steal_used = 0ULL;
+    if (!cfg.use_genuine_c292_closure && (cfg.use_genuine_c290_closure || cfg.use_genuine_c291_closure)) {
+        const std::uint64_t hi_cur = mem.read_u64(static_cast<std::size_t>(kC292PtPoolStateVa - bias));
+        if (hi_cur > kC292PtReserveStartPn && hi_cur <= inv.total_pages) {
+            hi_steal_used = hi_cur - kC292PtReserveStartPn;
+        }
+    }
+    const std::uint64_t high_used = inv.page_table_pages + hi_steal_used;
+    inv.resv_high_unallocated = (resv_high_total > high_used)
+        ? (resv_high_total - high_used) : 0ULL;
+
+    const std::uint64_t raw_wire = (wire_va != 0) ? mem.read_u32(static_cast<std::size_t>(wire_va - bias)) : 0ULL;
+    const std::uint64_t non_managed_wire = inv.resv_low + inv.stolen_meta + inv.resv_high_unallocated + inv.page_table_pages;
+    if (!cfg.use_genuine_c292_closure && (cfg.use_genuine_c290_closure || cfg.use_genuine_c291_closure)) {
+        // In C290/C291, _vm_page_bootstrap hadn't separated hi_steal_used from 254 managed pages.
+        const std::uint64_t managed_pool = 254ULL;
+        const std::uint64_t free_sum = inv.managed_global_free + inv.managed_percpu_free;
+        inv.managed_wired_kernel = (managed_pool > free_sum) ? (managed_pool - free_sum) : 0ULL;
+    } else {
+        inv.managed_wired_kernel = (raw_wire >= non_managed_wire) ? (raw_wire - non_managed_wire) : 0ULL;
+    }
+
+    inv.accounted_sum = inv.resv_low + inv.stolen_meta + inv.managed_global_free +
+                        inv.managed_percpu_free + inv.managed_wired_kernel +
+                        inv.page_table_pages + inv.resv_high_unallocated;
+    inv.balanced = (inv.accounted_sum == inv.total_pages);
+    return inv;
 }
 
 } // namespace winios::loader

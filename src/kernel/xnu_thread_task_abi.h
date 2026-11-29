@@ -228,4 +228,17 @@ inline constexpr std::uint64_t kC289DefaultPhysEndPn    = 0x300ULL; // 0x00C0000
 inline constexpr std::uint64_t kC289DefaultVspaceStart  = 0x00C00000ULL;
 inline constexpr std::uint64_t kC289DefaultVspaceEnd    = 0x00F00000ULL;
 
+// Campaign 292: 1,024-page ownership, 48-bit TTBR1/TTBR0 & kmem_page_meta ABI constants
+inline constexpr std::uint64_t kC292TotalGuestPages     = 1024ULL; // 16 MiB / 16 KiB
+inline constexpr std::uint64_t kC292PtReserveStartPn    = 0x300ULL; // 0x00C00000 (64 pages = 1 MiB)
+inline constexpr std::uint64_t kC292PtReserveEndPn      = 0x340ULL; // 0x00D00000
+inline constexpr std::uint64_t kC292HighResvEndPn       = 0x400ULL; // 0x01000000 (16 MiB cap)
+inline constexpr std::uint64_t kC292PtPoolStateVa       = 0x00783450ULL; // +0x00: next_pn, +0x08: end_pn, +0x10: alloc_cnt, +0x18: fail_cnt
+inline constexpr std::uint64_t kC292Ttbr0RootVa         = 0x00784000ULL; // 16 KiB L2 identity/TTBR0 root
+inline constexpr std::uint64_t kC292Ttbr1L1Va           = 0x00788000ULL; // 16 KiB TTBR1 L1 root
+inline constexpr std::uint64_t kC292Ttbr1L0Va           = 0x0078C000ULL; // 48-bit TTBR1 L0 root (2 entries)
+inline constexpr std::size_t   kSizeofKmemPageMeta      = 24;
+inline constexpr std::size_t   kKmemPageMetaMarkerOff   = 4;
+inline constexpr std::size_t   kKmemFronts              = 6;
+
 } // namespace winios::kernel::xnu_abi

@@ -8923,6 +8923,30 @@ target_link_libraries(stage291_bootstrap_continuation_replay_tests PRIVATE winio
 winios_set_warnings(stage291_bootstrap_continuation_replay_tests)
 add_test(NAME stage291_bootstrap_continuation_replay_tests COMMAND stage291_bootstrap_continuation_replay_tests)
 
+add_executable(stage292_ttbr1_translation_tests
+    tests/unit/stage292_ttbr1_translation_tests.cpp
+)
+target_include_directories(stage292_ttbr1_translation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage292_ttbr1_translation_tests PRIVATE winios_core)
+winios_set_warnings(stage292_ttbr1_translation_tests)
+add_test(NAME stage292_ttbr1_translation_tests COMMAND stage292_ttbr1_translation_tests)
+
+add_executable(stage292_vm_metadata_tests
+    tests/unit/stage292_vm_metadata_tests.cpp
+)
+target_include_directories(stage292_vm_metadata_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage292_vm_metadata_tests PRIVATE winios_core)
+winios_set_warnings(stage292_vm_metadata_tests)
+add_test(NAME stage292_vm_metadata_tests COMMAND stage292_vm_metadata_tests)
+
+add_executable(stage292_ipc_bootstrap_and_integrity_tests
+    tests/unit/stage292_ipc_bootstrap_and_integrity_tests.cpp
+)
+target_include_directories(stage292_ipc_bootstrap_and_integrity_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage292_ipc_bootstrap_and_integrity_tests PRIVATE winios_core)
+winios_set_warnings(stage292_ipc_bootstrap_and_integrity_tests)
+add_test(NAME stage292_ipc_bootstrap_and_integrity_tests COMMAND stage292_ipc_bootstrap_and_integrity_tests)
+
 
 
 

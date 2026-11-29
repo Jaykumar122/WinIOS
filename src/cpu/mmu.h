@@ -197,6 +197,40 @@ public:
         return (base_addr & mask) == 0;
     }
 
+    // TCR_EL1 architectural helpers (IPS, 16-bit ASID, TBI/TBID)
+    unsigned get_ips_bits() const noexcept {
+        switch ((tcr_el1_ >> 32u) & 0x7u) {
+        case 0u: return 48u; // Unset IPS defaults to 48-bit PA for legacy compatibility
+        case 1u: return 36u;
+        case 2u: return 40u;
+        case 3u: return 42u;
+        case 4u: return 44u;
+        case 5u: return 48u;
+        case 6u: return 52u;
+        default: return 48u;
+        }
+    }
+
+    bool is_16bit_asid() const noexcept {
+        return (tcr_el1_ & (1ULL << 36u)) != 0;
+    }
+
+    bool is_tbi_enabled_for(bool is_ttbr1, AccessKind access) const noexcept {
+        const bool tbi = is_ttbr1 ? ((tcr_el1_ & (1ULL << 38u)) != 0)
+                                  : ((tcr_el1_ & (1ULL << 37u)) != 0);
+        if (!tbi) {
+            return false;
+        }
+        if (access == AccessKind::Execute) {
+            const bool tbid = is_ttbr1 ? ((tcr_el1_ & (1ULL << 52u)) != 0)
+                                       : ((tcr_el1_ & (1ULL << 51u)) != 0);
+            if (tbid) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     // Granule-aware descriptor validation
     bool validate_descriptor_for_granule(
         unsigned level,
