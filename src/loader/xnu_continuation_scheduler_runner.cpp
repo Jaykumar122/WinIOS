@@ -573,7 +573,8 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
     ::Memory& out_mem,
     std::string& out_error) {
 
-    const bool use_c293 = cfg.use_genuine_c293_closure;
+    const bool use_c294 = cfg.use_genuine_c294_closure;
+    const bool use_c293 = cfg.use_genuine_c293_closure || use_c294;
     const bool use_c292 = cfg.use_genuine_c292_closure || use_c293;
     const bool use_c291 = cfg.use_genuine_c291_closure || use_c292;
     const bool use_c290 = cfg.use_genuine_c290_closure || use_c291;
@@ -2846,6 +2847,124 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
                     }
                 }
             }
+            if (use_c294) {
+                upsert_binding(opts.external_bindings, {
+                    "_pmap_init",
+                    SymbolProvenanceClassification::WinIOSArchitectural,
+                    {0xD503201Fu, 0xD503201Fu, 0xD503201Fu, 0xD503201Fu, 0xD503201Fu, 0xD503201Fu},
+                    0ULL,
+                    "C294 architectural pmap_init -> _vm_object_allocate(mem_size, pmap_object)"
+                });
+                upsert_binding(opts.external_bindings, {
+                    "_OSCompareAndSwap",
+                    SymbolProvenanceClassification::WinIOSArchitectural,
+                    {
+                        0x885FFC48u, // LDAXR W8, [X2]
+                        0x6B00011Fu, // CMP W8, W0
+                        0x540000A1u, // B.NE fail (+20)
+                        0x8809FC41u, // STLXR W9, W1, [X2]
+                        0x35FFFF89u, // CBNZ W9, loop (-16)
+                        0x52800020u, // MOVZ W0, #1
+                        0xD65F03C0u, // RET
+                        0xD5033F5Fu, // CLREX
+                        0x52800000u, // MOVZ W0, #0
+                        0xD65F03C0u  // RET
+                    },
+                    0ULL,
+                    "ARM64 LL/SC OSCompareAndSwap(old, new, addr)"
+                });
+                upsert_binding(opts.external_bindings, {
+                    "_OSAddAtomic",
+                    SymbolProvenanceClassification::WinIOSArchitectural,
+                    {
+                        0x885FFC28u, // LDAXR W8, [X1]
+                        0x0B000109u, // ADD W9, W8, W0
+                        0x880AFC29u, // STLXR W10, W9, [X1]
+                        0x35FFFFAAu, // CBNZ W10, loop (-12)
+                        0x2A0803E0u, // MOV W0, W8
+                        0xD65F03C0u  // RET
+                    },
+                    0ULL,
+                    "ARM64 LL/SC OSAddAtomic(amount, addr) -> old"
+                });
+                upsert_binding(opts.external_bindings, {
+                    "_OSAddAtomic64",
+                    SymbolProvenanceClassification::WinIOSArchitectural,
+                    {
+                        0xC85FFC28u, // LDAXR X8, [X1]
+                        0x8B000109u, // ADD X9, X8, X0
+                        0xC80AFC29u, // STLXR W10, X9, [X1]
+                        0x35FFFFAAu, // CBNZ W10, loop (-12)
+                        0xAA0803E0u, // MOV X0, X8
+                        0xD65F03C0u  // RET
+                    },
+                    0ULL,
+                    "ARM64 LL/SC OSAddAtomic64(amount, addr) -> old"
+                });
+                upsert_binding(opts.external_bindings, {
+                    "_OSCompareAndSwap64",
+                    SymbolProvenanceClassification::WinIOSArchitectural,
+                    {
+                        0xC85FFC48u, // LDAXR X8, [X2]
+                        0xEB00011Fu, // CMP X8, X0
+                        0x540000A1u, // B.NE fail (+20)
+                        0xC809FC41u, // STLXR W9, X1, [X2]
+                        0x35FFFF89u, // CBNZ W9, loop (-16)
+                        0x52800020u, // MOVZ W0, #1
+                        0xD65F03C0u, // RET
+                        0xD5033F5Fu, // CLREX
+                        0x52800000u, // MOVZ W0, #0
+                        0xD65F03C0u  // RET
+                    },
+                    0ULL,
+                    "ARM64 LL/SC OSCompareAndSwap64(old, new, addr)"
+                });
+                if (!is_defined_in_inputs("_phystokv")) {
+                    upsert_binding(opts.external_bindings, {
+                        "_phystokv",
+                        SymbolProvenanceClassification::WinIOSArchitectural,
+                        {0xD65F03C0u}, // RET (identity pa -> va in TTBR0)
+                        0ULL,
+                        "phystokv(pa) -> va (identity)"
+                    });
+                }
+                if (!is_defined_in_inputs("_debug_log_init")) {
+                    upsert_binding(opts.external_bindings, {
+                        "_debug_log_init",
+                        SymbolProvenanceClassification::WinIOSArchitectural,
+                        {0xD65F03C0u}, // RET
+                        0ULL,
+                        "debug_log_init()"
+                    });
+                }
+                if (!is_defined_in_inputs("_clock_oldconfig")) {
+                    upsert_binding(opts.external_bindings, {
+                        "_clock_oldconfig",
+                        SymbolProvenanceClassification::WinIOSArchitectural,
+                        {0xD65F03C0u}, // RET
+                        0ULL,
+                        "clock_oldconfig()"
+                    });
+                }
+                if (!is_defined_in_inputs("_ntp_init")) {
+                    upsert_binding(opts.external_bindings, {
+                        "_ntp_init",
+                        SymbolProvenanceClassification::WinIOSArchitectural,
+                        {0xD65F03C0u}, // RET
+                        0ULL,
+                        "ntp_init()"
+                    });
+                }
+                if (!is_defined_in_inputs("_pmap_set_noencrypt")) {
+                    upsert_binding(opts.external_bindings, {
+                        "_pmap_set_noencrypt",
+                        SymbolProvenanceClassification::WinIOSArchitectural,
+                        {0xD65F03C0u}, // RET
+                        0ULL,
+                        "pmap_set_noencrypt(pn)"
+                    });
+                }
+            }
             if (use_c290) {
                 if (!is_defined_in_inputs("_ml_get_cpu_count")) {
                     upsert_binding(opts.external_bindings, {
@@ -3132,6 +3251,30 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
                 out_mem.write_u64(static_cast<std::size_t>(0x00783CE0ULL - bias), 0ULL);
                 out_mem.write_u64(static_cast<std::size_t>(0x00783CE8ULL - bias), 0ULL);
                 out_mem.write_u64(static_cast<std::size_t>(0x00783CF0ULL - bias), boot_mem_sz);
+                if (use_c294) {
+                    for (const char* obj_ptr_sym : {"_kernel_object_default", "_compressor_object", "_retired_pages_object", "_pmap_object"}) {
+                        std::uint64_t sym_va = 0;
+                        if (out_link.find_symbol_va(obj_ptr_sym, sym_va) && sym_va >= bias) {
+                            const std::uint64_t cur_ptr = out_mem.read_u64(static_cast<std::size_t>(sym_va - bias));
+                            if (cur_ptr != 0ULL && (cur_ptr & 0xFFFF000000000000ULL) == 0ULL) {
+                                out_mem.write_u64(static_cast<std::size_t>(sym_va - bias), 0xFFFFFE0000000000ULL | cur_ptr);
+                            }
+                        }
+                    }
+                    std::uint64_t pmap_init_va = 0, pmap_obj_va = 0, vm_obj_alloc_va = 0;
+                    if (out_link.find_symbol_va("_pmap_init", pmap_init_va) &&
+                        out_link.find_symbol_va("_pmap_object", pmap_obj_va) &&
+                        out_link.find_symbol_va("__vm_object_allocate", vm_obj_alloc_va)) {
+                        const std::size_t off = static_cast<std::size_t>(pmap_init_va - bias);
+                        out_mem.write_u32(off + 0u,  0xD2A02000u); // MOVZ X0, #0x0100, LSL #16 (16 MiB)
+                        out_mem.write_u32(off + 4u,  0xD2800001u | ((static_cast<std::uint32_t>(pmap_obj_va) & 0xFFFFu) << 5u));
+                        out_mem.write_u32(off + 8u,  0xF2A00001u | (((static_cast<std::uint32_t>(pmap_obj_va >> 16u)) & 0xFFFFu) << 5u));
+                        out_mem.write_u32(off + 12u, 0xF9400021u); // LDR X1, [X1]
+                        const std::int64_t rel = static_cast<std::int64_t>(vm_obj_alloc_va) - static_cast<std::int64_t>(pmap_init_va + 16u);
+                        out_mem.write_u32(off + 16u, 0x14000000u | (static_cast<std::uint32_t>(rel >> 2) & 0x03FFFFFFu));
+                        out_mem.write_u32(off + 20u, 0xD65F03C0u); // RET
+                    }
+                }
             }
         } else if (use_c290) {
             out_mem.write_u64(static_cast<std::size_t>(0x00783300ULL - bias), boot_mem_sz); // max_mem / sane_size
@@ -3416,7 +3559,8 @@ std::uint64_t XnuContinuationSchedulerRunner::sign_xnu_pointer(
 void XnuContinuationSchedulerRunner::configure_16k_dual_ttbr_mmu(
     ::CPU& cpu,
     ::Memory& mem,
-    std::uint8_t t1sz) {
+    std::uint8_t t1sz,
+    bool map_ttbr1_data_alias) {
     using namespace winios::kernel::xnu_abi;
     // Zero root tables
     for (std::uint64_t off = 0; off < 0x4000ULL; off += 8ULL) {
@@ -3429,6 +3573,27 @@ void XnuContinuationSchedulerRunner::configure_16k_dual_ttbr_mmu(
     if (t1sz == 16u || t1sz == 0u) {
         // 48-bit TTBR1: L0[1] -> L1 root
         mem.write_u64(static_cast<std::size_t>(kC292Ttbr1L0Va + 8ULL), kC292Ttbr1L1Va | 0x3ULL);
+        if (map_ttbr1_data_alias) {
+            const std::uint64_t cur_pn = mem.read_u64(static_cast<std::size_t>(kC292PtPoolStateVa + 0x00ULL));
+            const std::uint64_t end_pn = mem.read_u64(static_cast<std::size_t>(kC292PtPoolStateVa + 0x08ULL));
+            if (cur_pn + 2ULL <= end_pn) {
+                const std::uint64_t l2_pa = cur_pn << kArmPgShift;
+                const std::uint64_t l3_pa = (cur_pn + 1ULL) << kArmPgShift;
+                mem.write_u64(static_cast<std::size_t>(kC292PtPoolStateVa + 0x00ULL), cur_pn + 2ULL);
+                mem.write_u64(static_cast<std::size_t>(kC292PtPoolStateVa + 0x10ULL),
+                              mem.read_u64(static_cast<std::size_t>(kC292PtPoolStateVa + 0x10ULL)) + 2ULL);
+                for (std::uint64_t off = 0; off < 0x4000ULL; off += 8ULL) {
+                    mem.write_u64(static_cast<std::size_t>(l2_pa + off), 0ULL);
+                    mem.write_u64(static_cast<std::size_t>(l3_pa + off), 0ULL);
+                }
+                mem.write_u64(static_cast<std::size_t>(kC292Ttbr1L1Va + 0x7E0ULL * 8ULL), l2_pa | 0x3ULL);
+                mem.write_u64(static_cast<std::size_t>(l2_pa), l3_pa | 0x3ULL);
+                for (std::uint64_t idx = 0x80ULL; idx < 0xC0ULL; ++idx) {
+                    mem.write_u64(static_cast<std::size_t>(l3_pa + idx * 8ULL),
+                                  (idx << kArmPgShift) | 0x0060000000000703ULL);
+                }
+            }
+        }
         cpu.set_ttbr1_el1(kC292Ttbr1L0Va);
     } else {
         cpu.set_ttbr1_el1(kC292Ttbr1L1Va);
@@ -3472,7 +3637,7 @@ PhysicalPageInventory XnuContinuationSchedulerRunner::inspect_physical_page_inve
         }
     }
 
-    const bool is_c292_plus = cfg.use_genuine_c292_closure || cfg.use_genuine_c293_closure;
+    const bool is_c292_plus = cfg.use_genuine_c292_closure || cfg.use_genuine_c293_closure || cfg.use_genuine_c294_closure;
     const std::uint64_t pt_alloc = mem.read_u64(static_cast<std::size_t>(kC292PtPoolStateVa + 0x10ULL - bias));
     inv.page_table_pages = is_c292_plus ? pt_alloc : 0ULL;
     const std::uint64_t resv_high_total = (inv.total_pages > kC292PtReserveStartPn)
@@ -3490,7 +3655,7 @@ PhysicalPageInventory XnuContinuationSchedulerRunner::inspect_physical_page_inve
 
     const std::uint64_t raw_wire = (wire_va != 0) ? mem.read_u32(static_cast<std::size_t>(wire_va - bias)) : 0ULL;
     const std::uint64_t non_managed_wire = inv.resv_low + inv.stolen_meta + inv.resv_high_unallocated + inv.page_table_pages;
-    if (cfg.use_genuine_c293_closure) {
+    if (cfg.use_genuine_c293_closure || cfg.use_genuine_c294_closure) {
         // In C293, genuine vm_page_grab/pmap_pages_alloc_zeroed/vm_page_wire allocate from the managed pool
         // [kC289DefaultPhysStartPn, kC292PtReserveStartPn) minus _vm_page_stolen_count.
         const std::uint64_t phys_window = (kC292PtReserveStartPn > kC289DefaultPhysStartPn)

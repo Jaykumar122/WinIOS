@@ -259,4 +259,17 @@ inline constexpr std::size_t   kSizeofKallocTypeView    = 64;
 inline constexpr std::size_t   kSizeofZonePva           = 4;
 inline constexpr std::uint64_t kC293UthreadSizeVa       = 0x00783480ULL;
 
+// Campaign 294: Compiler-derived VM Object & Page Queue ABI constants (RELEASE_ARM64_OUT)
+inline constexpr std::size_t   kAlignofVmObjectStore    = 64;
+inline constexpr std::size_t   kVmObjectMemqOff         = 0;
+inline constexpr std::size_t   kVmObjectLockOff         = 8;
+inline constexpr std::size_t   kVmObjectSizeOff         = 24;
+inline constexpr std::size_t   kVmObjectMemqHintOff     = 32;
+inline constexpr std::size_t   kVmObjectRefCountOff     = 40;
+inline constexpr std::size_t   kVmObjectResidentCountOff = 44;
+inline constexpr std::size_t   kVmObjectWiredCountOff   = 48;
+inline constexpr std::size_t   kVmObjectWimgBitsOff     = 164;
+inline constexpr std::uint64_t kVmPagePackedPtrBase     = 0xFFFFFE0000000000ULL;
+inline constexpr std::uint32_t kVmPagePackedPtrShift    = 6u;
+
 } // namespace winios::kernel::xnu_abi

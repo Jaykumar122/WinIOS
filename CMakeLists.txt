@@ -8963,6 +8963,22 @@ target_link_libraries(stage293_zone_semantics_and_ipc_tests PRIVATE winios_core)
 winios_set_warnings(stage293_zone_semantics_and_ipc_tests)
 add_test(NAME stage293_zone_semantics_and_ipc_tests COMMAND stage293_zone_semantics_and_ipc_tests)
 
+add_executable(stage294_vm_object_and_continuous_bootstrap_tests
+    tests/unit/stage294_vm_object_and_continuous_bootstrap_tests.cpp
+)
+target_include_directories(stage294_vm_object_and_continuous_bootstrap_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage294_vm_object_and_continuous_bootstrap_tests PRIVATE winios_core)
+winios_set_warnings(stage294_vm_object_and_continuous_bootstrap_tests)
+add_test(NAME stage294_vm_object_and_continuous_bootstrap_tests COMMAND stage294_vm_object_and_continuous_bootstrap_tests)
+
+add_executable(stage294_vm_page_queue_and_smr_tests
+    tests/unit/stage294_vm_page_queue_and_smr_tests.cpp
+)
+target_include_directories(stage294_vm_page_queue_and_smr_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage294_vm_page_queue_and_smr_tests PRIVATE winios_core)
+winios_set_warnings(stage294_vm_page_queue_and_smr_tests)
+add_test(NAME stage294_vm_page_queue_and_smr_tests COMMAND stage294_vm_page_queue_and_smr_tests)
+
 
 
 
