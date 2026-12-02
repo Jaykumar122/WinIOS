@@ -9059,6 +9059,22 @@ target_link_libraries(stage299_bsd_continuation_and_security_tests PRIVATE winio
 winios_set_warnings(stage299_bsd_continuation_and_security_tests)
 add_test(NAME stage299_bsd_continuation_and_security_tests COMMAND stage299_bsd_continuation_and_security_tests)
 
+add_executable(stage300_vm_map_and_kmem_range_tests
+    tests/unit/stage300_vm_map_and_kmem_range_tests.cpp
+)
+target_include_directories(stage300_vm_map_and_kmem_range_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage300_vm_map_and_kmem_range_tests PRIVATE winios_core)
+winios_set_warnings(stage300_vm_map_and_kmem_range_tests)
+add_test(NAME stage300_vm_map_and_kmem_range_tests COMMAND stage300_vm_map_and_kmem_range_tests)
+
+add_executable(stage300_continuous_bsd_and_security_tests
+    tests/unit/stage300_continuous_bsd_and_security_tests.cpp
+)
+target_include_directories(stage300_continuous_bsd_and_security_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage300_continuous_bsd_and_security_tests PRIVATE winios_core)
+winios_set_warnings(stage300_continuous_bsd_and_security_tests)
+add_test(NAME stage300_continuous_bsd_and_security_tests COMMAND stage300_continuous_bsd_and_security_tests)
+
 
 
 
