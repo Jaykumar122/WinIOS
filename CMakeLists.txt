@@ -9043,6 +9043,22 @@ target_link_libraries(stage298_proc_vfs_and_security_tests PRIVATE winios_core)
 winios_set_warnings(stage298_proc_vfs_and_security_tests)
 add_test(NAME stage298_proc_vfs_and_security_tests COMMAND stage298_proc_vfs_and_security_tests)
 
+add_executable(stage299_kmem_alloc_and_physmem_tests
+    tests/unit/stage299_kmem_alloc_and_physmem_tests.cpp
+)
+target_include_directories(stage299_kmem_alloc_and_physmem_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage299_kmem_alloc_and_physmem_tests PRIVATE winios_core)
+winios_set_warnings(stage299_kmem_alloc_and_physmem_tests)
+add_test(NAME stage299_kmem_alloc_and_physmem_tests COMMAND stage299_kmem_alloc_and_physmem_tests)
+
+add_executable(stage299_bsd_continuation_and_security_tests
+    tests/unit/stage299_bsd_continuation_and_security_tests.cpp
+)
+target_include_directories(stage299_bsd_continuation_and_security_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage299_bsd_continuation_and_security_tests PRIVATE winios_core)
+winios_set_warnings(stage299_bsd_continuation_and_security_tests)
+add_test(NAME stage299_bsd_continuation_and_security_tests COMMAND stage299_bsd_continuation_and_security_tests)
+
 
 
 

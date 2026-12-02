@@ -33,6 +33,7 @@ struct XnuRunnerConfig {
     bool          use_genuine_c296_closure{false};
     bool          use_genuine_c297_closure{false};
     bool          use_genuine_c298_closure{false};
+    bool          use_genuine_c299_closure{false};
 };
 
 struct PhysicalPageInventory {
