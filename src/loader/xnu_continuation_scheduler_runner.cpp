@@ -573,7 +573,8 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
     ::Memory& out_mem,
     std::string& out_error) {
 
-    const bool use_c295 = cfg.use_genuine_c295_closure;
+    const bool use_c296 = cfg.use_genuine_c296_closure;
+    const bool use_c295 = cfg.use_genuine_c295_closure || use_c296;
     const bool use_c294 = cfg.use_genuine_c294_closure || use_c295;
     const bool use_c293 = cfg.use_genuine_c293_closure || use_c294;
     const bool use_c292 = cfg.use_genuine_c292_closure || use_c293;
@@ -755,6 +756,17 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
         specs.push_back({"xnu-10002.1.13/osfmk/kern/clock_oldops.o",
                          find_xnu_artifact({"D:/WinISO26/xnu_probe_isolated/gen_build/C295_BOOTSTRAP/osfmk_kern_clock_oldops.o",
                                             "../../xnu_probe_isolated/gen_build/C295_BOOTSTRAP/osfmk_kern_clock_oldops.o"}), true});
+    }
+    if (use_c296) {
+        const char* c296_objs[][2] = {
+            {"xnu-10002.1.13/libkern/crypto/corecrypto_rand.o", "libkern_crypto_corecrypto_rand.o"},
+            {"xnu-10002.1.13/libkern/crypto/register_crypto.o", "libkern_crypto_register_crypto.o"},
+        };
+        for (const auto& entry : c296_objs) {
+            const std::string abs_p = std::string("D:/WinISO26/xnu_probe_isolated/gen_build/C296_BOOTSTRAP/") + entry[1];
+            const std::string rel_p = std::string("../../xnu_probe_isolated/gen_build/C296_BOOTSTRAP/") + entry[1];
+            specs.push_back({entry[0], find_xnu_artifact({abs_p.c_str(), rel_p.c_str()}), true});
+        }
     }
 
     std::vector<MachOObjectInput> inputs;
@@ -3024,6 +3036,15 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
                             });
                         }
                     }
+                    if (use_c296 && !is_defined_in_inputs("_PE_init_iokit")) {
+                        upsert_binding(opts.external_bindings, {
+                            "_PE_init_iokit",
+                            SymbolProvenanceClassification::WinIOSArchitectural,
+                            {0xD503201Fu, 0xD503201Fu, 0xD503201Fu, 0xD65F03C0u}, // 16-byte slot patched to _register_crypto_functions
+                            0ULL,
+                            "PE_init_iokit -> register_crypto_functions(c296_crypto_funcs)"
+                        });
+                    }
                     if (!is_defined_in_inputs("_kernel_thread_create")) {
                         upsert_binding(opts.external_bindings, {
                             "_kernel_thread_create",
@@ -3071,11 +3092,18 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
                             SymbolProvenanceClassification::WinIOSArchitectural,
                             {
                                 0x8B020021u, // ADD X1, X1, X2 (dst = elem + offset)
-                                0xB40002A4u, // CBZ X4, +84 (to RET)
+                                0xB4000384u, // CBZ X4, +112 (to RET)
                                 0xD5382029u, // MRS X9, TTBR1_EL1
                                 0xD298000Bu, // MOVZ X11, #0xC000
                                 0xF2BFFFEBu, // MOVK X11, #0xFFFF, LSL #16
                                 0xF2DFFFEBu, // MOVK X11, #0xFFFF, LSL #32 (X11 = 0x0000FFFFFFFFC000)
+                                0x8A0B0129u, // AND X9, X9, X11
+                                0xD538204Du, // MRS X13, TCR_EL1
+                                0xD35055ADu, // UBFX X13, X13, #16, #6 (T1SZ)
+                                0xF10041BFu, // CMP X13, #16
+                                0x54000081u, // B.NE +16 (skip L0 when T1SZ != 16)
+                                0xD36FBC2Au, // UBFX X10, X1, #47, #1 (L0 idx)
+                                0xF86A7929u, // LDR X9, [X9, X10, LSL #3]
                                 0x8A0B0129u, // AND X9, X9, X11
                                 0xD364B82Au, // UBFX X10, X1, #36, #11 (L1 idx)
                                 0xF86A7929u, // LDR X9, [X9, X10, LSL #3]
@@ -3104,11 +3132,18 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
                             SymbolProvenanceClassification::WinIOSArchitectural,
                             {
                                 0x8B020021u, // ADD X1, X1, X2 (dst = elem + offset)
-                                0xB4000283u, // CBZ X3, +80 (to RET)
+                                0xB4000363u, // CBZ X3, +108 (to RET)
                                 0xD5382029u, // MRS X9, TTBR1_EL1
                                 0xD298000Bu, // MOVZ X11, #0xC000
                                 0xF2BFFFEBu, // MOVK X11, #0xFFFF, LSL #16
                                 0xF2DFFFEBu, // MOVK X11, #0xFFFF, LSL #32
+                                0x8A0B0129u, // AND X9, X9, X11
+                                0xD538204Du, // MRS X13, TCR_EL1
+                                0xD35055ADu, // UBFX X13, X13, #16, #6 (T1SZ)
+                                0xF10041BFu, // CMP X13, #16
+                                0x54000081u, // B.NE +16 (skip L0 when T1SZ != 16)
+                                0xD36FBC2Au, // UBFX X10, X1, #47, #1 (L0 idx)
+                                0xF86A7929u, // LDR X9, [X9, X10, LSL #3]
                                 0x8A0B0129u, // AND X9, X9, X11
                                 0xD364B82Au, // UBFX X10, X1, #36, #11
                                 0xF86A7929u, // LDR X9, [X9, X10, LSL #3]
@@ -3539,6 +3574,66 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
                     out_mem.write_u64(static_cast<std::size_t>(0x00780000ULL + 0x1B0ULL - bias), 0x00786000ULL);
                     out_mem.write_u64(static_cast<std::size_t>(0x00780000ULL + 0x1B8ULL - bias), 0x00786000ULL);
                 }
+                if (use_c296) {
+                    std::uint64_t reg_va = 0;
+                    if (out_link.find_symbol_va("_register_crypto_functions", reg_va)) {
+                        constexpr std::uint64_t kCryptoFuncsVa = 0x00790000ULL;
+                        constexpr std::uint64_t kFnGenVa       = 0x00790200ULL;
+                        constexpr std::uint64_t kFnUniVa       = 0x00790240ULL;
+                        constexpr std::uint64_t kFnCtxSzVa     = 0x00790280ULL;
+                        constexpr std::uint64_t kFnKmemInitVa  = 0x007902C0ULL;
+
+                        out_mem.write_u32(static_cast<std::size_t>(kFnGenVa + 0x00u - bias), 0xB40000A1u); // CBZ X1, +20 (RET 0)
+                        out_mem.write_u32(static_cast<std::size_t>(kFnGenVa + 0x04u - bias), 0xF9400009u); // LDR X9, [X0]
+                        out_mem.write_u32(static_cast<std::size_t>(kFnGenVa + 0x08u - bias), 0x91000529u); // ADD X9, X9, #1
+                        out_mem.write_u32(static_cast<std::size_t>(kFnGenVa + 0x0Cu - bias), 0xF9000009u); // STR X9, [X0]
+                        out_mem.write_u32(static_cast<std::size_t>(kFnGenVa + 0x10u - bias), 0x38001449u); // STRB W9, [X2], #1
+                        out_mem.write_u32(static_cast<std::size_t>(kFnGenVa + 0x14u - bias), 0xF1000421u); // SUBS X1, X1, #1
+                        out_mem.write_u32(static_cast<std::size_t>(kFnGenVa + 0x18u - bias), 0x54FFFF61u); // B.NE -20
+                        out_mem.write_u32(static_cast<std::size_t>(kFnGenVa + 0x1Cu - bias), 0xD2800000u); // MOVZ X0, #0
+                        out_mem.write_u32(static_cast<std::size_t>(kFnGenVa + 0x20u - bias), 0xD65F03C0u); // RET
+
+                        out_mem.write_u32(static_cast<std::size_t>(kFnUniVa + 0x00u - bias), 0xF9400009u); // LDR X9, [X0]
+                        out_mem.write_u32(static_cast<std::size_t>(kFnUniVa + 0x04u - bias), 0x91000529u); // ADD X9, X9, #1
+                        out_mem.write_u32(static_cast<std::size_t>(kFnUniVa + 0x08u - bias), 0xF9000009u); // STR X9, [X0]
+                        out_mem.write_u32(static_cast<std::size_t>(kFnUniVa + 0x0Cu - bias), 0xB4000081u); // CBZ X1, +16
+                        out_mem.write_u32(static_cast<std::size_t>(kFnUniVa + 0x10u - bias), 0x9AC1092Au); // UDIV X10, X9, X1
+                        out_mem.write_u32(static_cast<std::size_t>(kFnUniVa + 0x14u - bias), 0x9B01A54Bu); // MSUB X11, X10, X1, X9
+                        out_mem.write_u32(static_cast<std::size_t>(kFnUniVa + 0x18u - bias), 0xF900004Bu); // STR X11, [X2]
+                        out_mem.write_u32(static_cast<std::size_t>(kFnUniVa + 0x1Cu - bias), 0xD2800000u); // MOVZ X0, #0
+                        out_mem.write_u32(static_cast<std::size_t>(kFnUniVa + 0x20u - bias), 0xD65F03C0u); // RET
+
+                        out_mem.write_u32(static_cast<std::size_t>(kFnCtxSzVa + 0x00u - bias), 0xD2800800u); // MOVZ X0, #64
+                        out_mem.write_u32(static_cast<std::size_t>(kFnCtxSzVa + 0x04u - bias), 0xD65F03C0u); // RET
+
+                        out_mem.write_u32(static_cast<std::size_t>(kFnKmemInitVa + 0x00u - bias), 0xD53BE049u); // MRS X9, CNTVCT_EL0
+                        out_mem.write_u32(static_cast<std::size_t>(kFnKmemInitVa + 0x04u - bias), 0xB2400129u); // ORR X9, X9, #1
+                        out_mem.write_u32(static_cast<std::size_t>(kFnKmemInitVa + 0x08u - bias), 0xF9000009u); // STR X9, [X0]
+                        out_mem.write_u32(static_cast<std::size_t>(kFnKmemInitVa + 0x0Cu - bias), 0xF9000409u); // STR X9, [X0, #8]
+                        out_mem.write_u32(static_cast<std::size_t>(kFnKmemInitVa + 0x10u - bias), 0xD28969AAu); // MOVZ X10, #0x4B4D
+                        out_mem.write_u32(static_cast<std::size_t>(kFnKmemInitVa + 0x14u - bias), 0xF2A8A9AAu); // MOVK X10, #0x454D, LSL #16
+                        out_mem.write_u32(static_cast<std::size_t>(kFnKmemInitVa + 0x18u - bias), 0xF900080Au); // STR X10, [X0, #16]
+                        out_mem.write_u32(static_cast<std::size_t>(kFnKmemInitVa + 0x1Cu - bias), 0xD2800000u); // MOVZ X0, #0
+                        out_mem.write_u32(static_cast<std::size_t>(kFnKmemInitVa + 0x20u - bias), 0xD65F03C0u); // RET
+
+                        auto sign_fn = [&](std::uint64_t fn_va) {
+                            return sign_xnu_pointer(cfg.pac_keys, fn_va, 0u, 0ULL, false, winios::cpu::PacKeyType::InstructionA);
+                        };
+                        out_mem.write_u64(static_cast<std::size_t>(kCryptoFuncsVa + 0x140u - bias), sign_fn(kFnGenVa));
+                        out_mem.write_u64(static_cast<std::size_t>(kCryptoFuncsVa + 0x148u - bias), sign_fn(kFnUniVa));
+                        out_mem.write_u64(static_cast<std::size_t>(kCryptoFuncsVa + 0x150u - bias), sign_fn(kFnCtxSzVa));
+                        out_mem.write_u64(static_cast<std::size_t>(kCryptoFuncsVa + 0x158u - bias), sign_fn(kFnKmemInitVa));
+
+                        std::uint64_t pe_iokit_va = 0;
+                        if (out_link.find_symbol_va("_PE_init_iokit", pe_iokit_va)) {
+                            const std::size_t off = static_cast<std::size_t>(pe_iokit_va - bias);
+                            out_mem.write_u32(off + 0u, 0xD2800000u); // MOVZ X0, #0
+                            out_mem.write_u32(off + 4u, 0xF2A00F20u); // MOVK X0, #0x79, LSL #16 (0x00790000)
+                            const std::int64_t rel = static_cast<std::int64_t>(reg_va) - static_cast<std::int64_t>(pe_iokit_va + 8u);
+                            out_mem.write_u32(off + 8u, 0x14000000u | (static_cast<std::uint32_t>(rel >> 2) & 0x03FFFFFFu)); // B _register_crypto_functions
+                        }
+                    }
+                }
                 if (use_c294) {
                     for (const char* obj_ptr_sym : {"_kernel_object_default", "_compressor_object", "_retired_pages_object", "_pmap_object"}) {
                         std::uint64_t sym_va = 0;
@@ -3925,7 +4020,7 @@ PhysicalPageInventory XnuContinuationSchedulerRunner::inspect_physical_page_inve
         }
     }
 
-    const bool is_c292_plus = cfg.use_genuine_c292_closure || cfg.use_genuine_c293_closure || cfg.use_genuine_c294_closure || cfg.use_genuine_c295_closure;
+    const bool is_c292_plus = cfg.use_genuine_c292_closure || cfg.use_genuine_c293_closure || cfg.use_genuine_c294_closure || cfg.use_genuine_c295_closure || cfg.use_genuine_c296_closure;
     const std::uint64_t pt_alloc = mem.read_u64(static_cast<std::size_t>(kC292PtPoolStateVa + 0x10ULL - bias));
     inv.page_table_pages = is_c292_plus ? pt_alloc : 0ULL;
     const std::uint64_t resv_high_total = (inv.total_pages > kC292PtReserveStartPn)
@@ -3943,7 +4038,7 @@ PhysicalPageInventory XnuContinuationSchedulerRunner::inspect_physical_page_inve
 
     const std::uint64_t raw_wire = (wire_va != 0) ? mem.read_u32(static_cast<std::size_t>(wire_va - bias)) : 0ULL;
     const std::uint64_t non_managed_wire = inv.resv_low + inv.stolen_meta + inv.resv_high_unallocated + inv.page_table_pages;
-    if (cfg.use_genuine_c293_closure || cfg.use_genuine_c294_closure || cfg.use_genuine_c295_closure) {
+    if (cfg.use_genuine_c293_closure || cfg.use_genuine_c294_closure || cfg.use_genuine_c295_closure || cfg.use_genuine_c296_closure) {
         // In C293, genuine vm_page_grab/pmap_pages_alloc_zeroed/vm_page_wire allocate from the managed pool
         // [kC289DefaultPhysStartPn, kC292PtReserveStartPn) minus _vm_page_stolen_count.
         const std::uint64_t phys_window = (kC292PtReserveStartPn > kC289DefaultPhysStartPn)
