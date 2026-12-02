@@ -573,7 +573,8 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
     ::Memory& out_mem,
     std::string& out_error) {
 
-    const bool use_c294 = cfg.use_genuine_c294_closure;
+    const bool use_c295 = cfg.use_genuine_c295_closure;
+    const bool use_c294 = cfg.use_genuine_c294_closure || use_c295;
     const bool use_c293 = cfg.use_genuine_c293_closure || use_c294;
     const bool use_c292 = cfg.use_genuine_c292_closure || use_c293;
     const bool use_c291 = cfg.use_genuine_c291_closure || use_c292;
@@ -749,6 +750,11 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
             const std::string rel_p = std::string("../../xnu_probe_isolated/gen_build/C293_BOOTSTRAP/") + entry[1];
             specs.push_back({entry[0], find_xnu_artifact({abs_p.c_str(), rel_p.c_str()}), true});
         }
+    }
+    if (use_c295) {
+        specs.push_back({"xnu-10002.1.13/osfmk/kern/clock_oldops.o",
+                         find_xnu_artifact({"D:/WinISO26/xnu_probe_isolated/gen_build/C295_BOOTSTRAP/osfmk_kern_clock_oldops.o",
+                                            "../../xnu_probe_isolated/gen_build/C295_BOOTSTRAP/osfmk_kern_clock_oldops.o"}), true});
     }
 
     std::vector<MachOObjectInput> inputs;
@@ -2964,6 +2970,270 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
                         "pmap_set_noencrypt(pn)"
                     });
                 }
+                if (use_c295) {
+                    if (!is_defined_in_inputs("_debug_enabled")) {
+                        upsert_binding(opts.external_bindings, {
+                            "_debug_enabled",
+                            SymbolProvenanceClassification::WinIOSArchitectural,
+                            {},
+                            0x00783CF8ULL,
+                            "debug_enabled = FALSE (0)"
+                        });
+                    }
+                    if (!is_defined_in_inputs("_ml_lockdown_init")) {
+                        upsert_binding(opts.external_bindings, {
+                            "_ml_lockdown_init",
+                            SymbolProvenanceClassification::WinIOSArchitectural,
+                            {0xD65F03C0u}, // RET (no-op when KTRR/CTRR disabled)
+                            0ULL,
+                            "ml_lockdown_init()"
+                        });
+                    }
+                    if (!is_defined_in_inputs("_thread_call_setup")) {
+                        upsert_binding(opts.external_bindings, {
+                            "_thread_call_setup",
+                            SymbolProvenanceClassification::WinIOSArchitectural,
+                            {0xD65F03C0u}, // RET
+                            0ULL,
+                            "thread_call_setup(call, func, param0)"
+                        });
+                    }
+                    for (const char* init_sym : {
+                             "_thread_group_init", "_coalitions_init", "_code_signing_init",
+                             "_code_signing_configuration", "_task_init", "_thread_init",
+                             "_restartable_init", "_workq_init", "_turnstiles_init",
+                             "_mach_init_activity_id", "_host_statistics_init",
+                             "_exception_init", "_sfi_init", "_thread_deallocate",
+                             "_thread_deallocate_daemon_register_queue",
+                             "_wait_while_mp_kdp_trap", "_commpage_update_active_cpus",
+                             "_ml_cpu_up", "_smr_cpu_up", "_sched_mark_processor_online_locked",
+                             "_recount_processor_run", "_recount_update_snap",
+                             "_smr_cpu_join", "_thread_group_recommendation",
+                             "_idle_thread_create", "_sched_startup", "_thread_daemon_init",
+                             "_thread_bind", "_mapping_adjust", "_device_service_create",
+                             "_ipc_clock_init",
+                             "_phys_carveout_init", "_hv_support_init", "_bootprofile_init",
+                             "_PE_init_iokit"}) {
+                        if (!is_defined_in_inputs(init_sym)) {
+                            upsert_binding(opts.external_bindings, {
+                                init_sym,
+                                SymbolProvenanceClassification::TestHarnessStub,
+                                {0xD2800000u, 0xD65F03C0u}, // MOVZ X0, #0; RET
+                                0ULL,
+                                "C295 bounded post-clock_init subsystem hook"
+                            });
+                        }
+                    }
+                    if (!is_defined_in_inputs("_kernel_thread_create")) {
+                        upsert_binding(opts.external_bindings, {
+                            "_kernel_thread_create",
+                            SymbolProvenanceClassification::WinIOSArchitectural,
+                            {
+                                0xD28A0009u, // MOVZ X9, #0x5000
+                                0xF2A00F09u, // MOVK X9, #0x78, LSL #16
+                                0xF9008120u, // STR X0, [X9, #0x100]
+                                0xF9000069u, // STR X9, [X3]
+                                0xD2800000u, // MOVZ X0, #0
+                                0xD65F03C0u, // RET
+                            },
+                            0ULL,
+                            "kernel_thread_create -> bootstrap thread slot at 0x00785000"
+                        });
+                    }
+                    if (!is_defined_in_inputs("_ledger_template_create")) {
+                        upsert_binding(opts.external_bindings, {
+                            "_ledger_template_create",
+                            SymbolProvenanceClassification::TestHarnessStub,
+                            {
+                                0xD28B0000u, // MOVZ X0, #0x5800
+                                0xF2A00F00u, // MOVK X0, #0x78, LSL #16
+                                0xD65F03C0u, // RET
+                            },
+                            0ULL,
+                            "ledger_template_create -> 0x00785800"
+                        });
+                    }
+                    for (const char* ledger_sym : {
+                             "_ledger_entry_add", "_ledger_set_callback", "_ledger_template_complete"}) {
+                        if (!is_defined_in_inputs(ledger_sym)) {
+                            upsert_binding(opts.external_bindings, {
+                                ledger_sym,
+                                SymbolProvenanceClassification::TestHarnessStub,
+                                {0xD2800000u, 0xD65F03C0u}, // MOVZ X0, #0; RET
+                                0ULL,
+                                "C295 bounded ledger template init hook"
+                            });
+                        }
+                    }
+                    if (!is_defined_in_inputs("_pmap_ro_zone_memcpy")) {
+                        upsert_binding(opts.external_bindings, {
+                            "_pmap_ro_zone_memcpy",
+                            SymbolProvenanceClassification::WinIOSArchitectural,
+                            {
+                                0x8B020021u, // ADD X1, X1, X2 (dst = elem + offset)
+                                0xB40002A4u, // CBZ X4, +84 (to RET)
+                                0xD5382029u, // MRS X9, TTBR1_EL1
+                                0xD298000Bu, // MOVZ X11, #0xC000
+                                0xF2BFFFEBu, // MOVK X11, #0xFFFF, LSL #16
+                                0xF2DFFFEBu, // MOVK X11, #0xFFFF, LSL #32 (X11 = 0x0000FFFFFFFFC000)
+                                0x8A0B0129u, // AND X9, X9, X11
+                                0xD364B82Au, // UBFX X10, X1, #36, #11 (L1 idx)
+                                0xF86A7929u, // LDR X9, [X9, X10, LSL #3]
+                                0x8A0B0129u, // AND X9, X9, X11
+                                0xD3598C2Au, // UBFX X10, X1, #25, #11 (L2 idx)
+                                0xF86A7929u, // LDR X9, [X9, X10, LSL #3]
+                                0x8A0B0129u, // AND X9, X9, X11
+                                0xD34E602Au, // UBFX X10, X1, #14, #11 (L3 idx)
+                                0xF86A7929u, // LDR X9, [X9, X10, LSL #3]
+                                0x8A0B0129u, // AND X9, X9, X11
+                                0x9240342Au, // AND X10, X1, #0x3FFF
+                                0xAA0A0121u, // ORR X1, X9, X10 (PA = identity-mapped RW)
+                                0x38401465u, // LDRB W5, [X3], #1
+                                0x38001425u, // STRB W5, [X1], #1
+                                0xF1000484u, // SUBS X4, X4, #1
+                                0x54FFFFA1u, // B.NE -12
+                                0xD65F03C0u, // RET
+                            },
+                            0ULL,
+                            "pmap_ro_zone_memcpy(zid, elem, offset, new_data, size) via TTBR1 PA walk"
+                        });
+                    }
+                    if (!is_defined_in_inputs("_pmap_ro_zone_bzero")) {
+                        upsert_binding(opts.external_bindings, {
+                            "_pmap_ro_zone_bzero",
+                            SymbolProvenanceClassification::WinIOSArchitectural,
+                            {
+                                0x8B020021u, // ADD X1, X1, X2 (dst = elem + offset)
+                                0xB4000283u, // CBZ X3, +80 (to RET)
+                                0xD5382029u, // MRS X9, TTBR1_EL1
+                                0xD298000Bu, // MOVZ X11, #0xC000
+                                0xF2BFFFEBu, // MOVK X11, #0xFFFF, LSL #16
+                                0xF2DFFFEBu, // MOVK X11, #0xFFFF, LSL #32
+                                0x8A0B0129u, // AND X9, X9, X11
+                                0xD364B82Au, // UBFX X10, X1, #36, #11
+                                0xF86A7929u, // LDR X9, [X9, X10, LSL #3]
+                                0x8A0B0129u, // AND X9, X9, X11
+                                0xD3598C2Au, // UBFX X10, X1, #25, #11
+                                0xF86A7929u, // LDR X9, [X9, X10, LSL #3]
+                                0x8A0B0129u, // AND X9, X9, X11
+                                0xD34E602Au, // UBFX X10, X1, #14, #11
+                                0xF86A7929u, // LDR X9, [X9, X10, LSL #3]
+                                0x8A0B0129u, // AND X9, X9, X11
+                                0x9240342Au, // AND X10, X1, #0x3FFF
+                                0xAA0A0121u, // ORR X1, X9, X10 (PA = identity-mapped RW)
+                                0x3800143Fu, // STRB WZR, [X1], #1
+                                0xF1000463u, // SUBS X3, X3, #1
+                                0x54FFFFC1u, // B.NE -8
+                                0xD65F03C0u, // RET
+                            },
+                            0ULL,
+                            "pmap_ro_zone_bzero(zid, elem, offset, size) via TTBR1 PA walk"
+                        });
+                    }
+                    if (!is_defined_in_inputs("_dtrace_cpu_state_changed_hook")) {
+                        upsert_binding(opts.external_bindings, {
+                            "_dtrace_cpu_state_changed_hook",
+                            SymbolProvenanceClassification::TestHarnessStub,
+                            {},
+                            0x00785A40ULL,
+                            "dtrace_cpu_state_changed_hook (NULL)"
+                        });
+                    }
+                    {
+                        std::uint64_t sysctl_slot = 0x00785B00ULL;
+                        for (const char* sc_sym : {
+                                 "_sysctl__kern_children", "_sysctl__vm_children",
+                                 "_sysctl__debug_children", "_sysctl__hw_children",
+                                 "_sysctl__machdep_children", "_sysctl__net_children",
+                                 "_sysctl__vfs_children", "_sysctl__user_children",
+                                 "_sysctl__security_children", "_sysctl__kdebug_children",
+                                 "_sysctl__sysctl_children", "_sysctl__kern_ipc_children"}) {
+                            if (!is_defined_in_inputs(sc_sym)) {
+                                upsert_binding(opts.external_bindings, {
+                                    sc_sym,
+                                    SymbolProvenanceClassification::TestHarnessStub,
+                                    {},
+                                    sysctl_slot,
+                                    "C295 sysctl_oid_list parent slot"
+                                });
+                                sysctl_slot += 16ULL;
+                            }
+                        }
+                    }
+                    if (!is_defined_in_inputs("_sched_available_cores_lock")) {
+                        upsert_binding(opts.external_bindings, {
+                            "_sched_available_cores_lock",
+                            SymbolProvenanceClassification::TestHarnessStub,
+                            {},
+                            0x00785A00ULL,
+                            "sched_available_cores_lock data slot"
+                        });
+                    }
+                    if (!is_defined_in_inputs("_thread_policy_create")) {
+                        upsert_binding(opts.external_bindings, {
+                            "_thread_policy_create",
+                            SymbolProvenanceClassification::WinIOSArchitectural,
+                            {
+                                0xD538D08Bu, // MRS X11, TPIDR_EL1 (init_thread)
+                                0xF940D96Bu, // LDR X11, [X11, #0x1B0] (init_thread->machine.CpuDatap)
+                                0xF900D80Bu, // STR X11, [X0, #0x1B0] (new_thread->machine.CpuDatap)
+                                0xF900DC0Bu, // STR X11, [X0, #0x1B8] (kThreadCpuDatap = 440)
+                                0x52800BEBu, // MOVZ W11, #95 (MAXPRI_KERNEL)
+                                0x7903F80Bu, // STRH W11, [X0, #508] (kThreadSchedPri)
+                                0x7903FC0Bu, // STRH W11, [X0, #510] (kThreadBasePri)
+                                0xF9406C09u, // LDR X9, [X0, #216] (thread->continuation)
+                                0xB40000A9u, // CBZ X9, +20 (to RET)
+                                0xDAC133E9u, // AUTIZA X9 (authenticate 0-discriminated continuation from startup.o)
+                                0xD29AA0EAu, // MOVZ X10, #0xD507 (THREAD_CONTINUE_T_DISC)
+                                0xDAC10149u, // PACIA X9, X10 (re-sign for genuine Call_continuation BLRAA)
+                                0xF9006C09u, // STR X9, [X0, #216]
+                                0xD65F03C0u, // RET
+                            },
+                            0ULL,
+                            "thread_policy_create -> propagate CpuDatap & re-sign continuation with THREAD_CONTINUE_T_DISC"
+                        });
+                    }
+                    if (!is_defined_in_inputs("_recount_snapshot")) {
+                        upsert_binding(opts.external_bindings, {
+                            "_recount_snapshot",
+                            SymbolProvenanceClassification::WinIOSArchitectural,
+                            {
+                                0xD53BE049u, // MRS X9, CNTVCT_EL0
+                                0xF9000009u, // STR X9, [X0] (snap->rsn_time_mach)
+                                0xD65F03C0u, // RET
+                            },
+                            0ULL,
+                            "recount_snapshot(snap) -> rsn_time_mach = CNTVCT_EL0"
+                        });
+                    }
+                    if (!is_defined_in_inputs("_machine_load_context")) {
+                        upsert_binding(opts.external_bindings, {
+                            "_machine_load_context",
+                            SymbolProvenanceClassification::WinIOSArchitectural,
+                            {
+                                0xF9406C09u, // LDR X9, [X0, #216] (thread->continuation)
+                                0xF9407000u, // LDR X0, [X0, #224] (thread->parameter)
+                                0xDAC143E9u, // XPACI X9
+                                0xD61F0120u, // BR X9
+                            },
+                            0ULL,
+                            "machine_load_context(thread) -> jump to thread->continuation"
+                        });
+                    }
+                    if (!is_defined_in_inputs("_load_context")) {
+                        upsert_binding(opts.external_bindings, {
+                            "_load_context",
+                            SymbolProvenanceClassification::WinIOSArchitectural,
+                            {
+                                0xF9408009u, // LDR X9, [X0, #0x100]
+                                0xDAC143E9u, // XPACI X9
+                                0xD61F0120u, // BR X9
+                            },
+                            0ULL,
+                            "load_context -> jump to thread->continuation"
+                        });
+                    }
+                }
             }
             if (use_c290) {
                 if (!is_defined_in_inputs("_ml_get_cpu_count")) {
@@ -3200,6 +3470,18 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
     if (out_link.find_symbol_va("_kernel_task", va)) {
         out_mem.write_u64(static_cast<std::size_t>(va - bias), 0x00658000ULL);
     }
+    if (use_c295) {
+        using namespace winios::kernel::xnu_abi;
+        const std::uint64_t kt = 0x00658000ULL;
+        out_mem.write_u16(static_cast<std::size_t>(kt + kTaskActive - bias), 1u);
+        out_mem.write_u16(static_cast<std::size_t>(kt + kTaskHalting - bias), 0u);
+        out_mem.write_u16(static_cast<std::size_t>(kt + 148ULL - bias), 81u); // priority = BASEPRI_KERNEL (non-suspend-stats)
+        out_mem.write_u16(static_cast<std::size_t>(kt + 150ULL - bias), 95u); // max_priority = MAXPRI_KERNEL (non-suspend-stats)
+        out_mem.write_u16(static_cast<std::size_t>(kt + 532ULL - bias), 81u); // priority (CONFIG_TASK_SUSPEND_STATS=1)
+        out_mem.write_u16(static_cast<std::size_t>(kt + 534ULL - bias), 95u); // max_priority (CONFIG_TASK_SUSPEND_STATS=1)
+        out_mem.write_u64(static_cast<std::size_t>(kt + kTaskThreads - bias), kt + kTaskThreads);
+        out_mem.write_u64(static_cast<std::size_t>(kt + kTaskThreads + 8ULL - bias), kt + kTaskThreads);
+    }
     if (out_link.find_symbol_va("_kernel_map", va)) {
         out_mem.write_u64(static_cast<std::size_t>(va - bias), 0x00782400ULL);
     }
@@ -3251,6 +3533,12 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
                 out_mem.write_u64(static_cast<std::size_t>(0x00783CE0ULL - bias), 0ULL);
                 out_mem.write_u64(static_cast<std::size_t>(0x00783CE8ULL - bias), 0ULL);
                 out_mem.write_u64(static_cast<std::size_t>(0x00783CF0ULL - bias), boot_mem_sz);
+                if (use_c295) {
+                    out_mem.write_u32(static_cast<std::size_t>(0x00783CF8ULL - bias), 0u); // debug_enabled = FALSE
+                    // init_thread (0x00780000) -> BootCpuData scratch (0x00786000)
+                    out_mem.write_u64(static_cast<std::size_t>(0x00780000ULL + 0x1B0ULL - bias), 0x00786000ULL);
+                    out_mem.write_u64(static_cast<std::size_t>(0x00780000ULL + 0x1B8ULL - bias), 0x00786000ULL);
+                }
                 if (use_c294) {
                     for (const char* obj_ptr_sym : {"_kernel_object_default", "_compressor_object", "_retired_pages_object", "_pmap_object"}) {
                         std::uint64_t sym_va = 0;
@@ -3637,7 +3925,7 @@ PhysicalPageInventory XnuContinuationSchedulerRunner::inspect_physical_page_inve
         }
     }
 
-    const bool is_c292_plus = cfg.use_genuine_c292_closure || cfg.use_genuine_c293_closure || cfg.use_genuine_c294_closure;
+    const bool is_c292_plus = cfg.use_genuine_c292_closure || cfg.use_genuine_c293_closure || cfg.use_genuine_c294_closure || cfg.use_genuine_c295_closure;
     const std::uint64_t pt_alloc = mem.read_u64(static_cast<std::size_t>(kC292PtPoolStateVa + 0x10ULL - bias));
     inv.page_table_pages = is_c292_plus ? pt_alloc : 0ULL;
     const std::uint64_t resv_high_total = (inv.total_pages > kC292PtReserveStartPn)
@@ -3655,7 +3943,7 @@ PhysicalPageInventory XnuContinuationSchedulerRunner::inspect_physical_page_inve
 
     const std::uint64_t raw_wire = (wire_va != 0) ? mem.read_u32(static_cast<std::size_t>(wire_va - bias)) : 0ULL;
     const std::uint64_t non_managed_wire = inv.resv_low + inv.stolen_meta + inv.resv_high_unallocated + inv.page_table_pages;
-    if (cfg.use_genuine_c293_closure || cfg.use_genuine_c294_closure) {
+    if (cfg.use_genuine_c293_closure || cfg.use_genuine_c294_closure || cfg.use_genuine_c295_closure) {
         // In C293, genuine vm_page_grab/pmap_pages_alloc_zeroed/vm_page_wire allocate from the managed pool
         // [kC289DefaultPhysStartPn, kC292PtReserveStartPn) minus _vm_page_stolen_count.
         const std::uint64_t phys_window = (kC292PtReserveStartPn > kC289DefaultPhysStartPn)
