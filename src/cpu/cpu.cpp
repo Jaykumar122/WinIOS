@@ -1384,6 +1384,22 @@ bool disassemble_exclusive_or_atomic(std::uint32_t instruction,
         }
         return false;
     }
+    if ((instruction & 0x3FFFFC00u) == 0x38BFC000u) {
+        const std::uint32_t rcpc_size = (instruction >> 30u) & 0x3u;
+        const std::uint32_t base = (instruction >> 5u) & 0x1Fu;
+        const std::uint32_t target = instruction & 0x1Fu;
+        std::string mnemonic = "LDAPR";
+        if (rcpc_size == 0u) {
+            mnemonic += "B";
+        } else if (rcpc_size == 1u) {
+            mnemonic += "H";
+        }
+        std::ostringstream stream;
+        stream << mnemonic << ' ' << access_register_name(target, rcpc_size)
+               << ", [" << stack_register_name(base) << ']';
+        text = stream.str();
+        return true;
+    }
     if ((instruction & 0x3F200C00u) == 0x19000000u) {
         const std::uint32_t rcpc_size = (instruction >> 30u) & 0x3u;
         const std::uint32_t opc = (instruction >> 22u) & 0x3u;
@@ -6948,6 +6964,27 @@ void CPU::step(Memory& guest_memory) {
             return;
         }
         throw std::runtime_error("Unsupported AArch64 instruction encoding");
+    }
+    if ((instruction & 0x3FFFFC00u) == 0x38BFC000u) {
+        const std::uint32_t rcpc_size = (instruction >> 30u) & 0x3u;
+        const std::uint32_t base = (instruction >> 5u) & 0x1Fu;
+        const std::uint32_t target = instruction & 0x1Fu;
+        const std::size_t width = access_width_bytes(rcpc_size);
+        const std::uint64_t address = read_stack_pointer_operand(*this, base);
+        const std::size_t memory_address = pc_as_memory_offset(address);
+        memory.check_access(address, static_cast<unsigned>(width),
+                            AccessType::Read, architectural_exceptions_);
+        if (!architectural_exceptions_) {
+            require_memory_range(memory, memory_address, width);
+        }
+        auto store_guard = lock_store_serialization();
+        const std::uint64_t value = read_access_value(memory, memory_address, rcpc_size);
+        std::atomic_thread_fence(std::memory_order_acquire);
+        write_zero_register_result(*this, target, value);
+        program_counter_ = checked_add_address(
+            instruction_address, 4u, "Instruction PC increment");
+        emit_trace();
+        return;
     }
     if ((instruction & 0x3F200C00u) == 0x19000000u) {
         const std::uint32_t rcpc_size = (instruction >> 30u) & 0x3u;

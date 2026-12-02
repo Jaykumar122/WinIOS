@@ -8947,6 +8947,22 @@ target_link_libraries(stage292_ipc_bootstrap_and_integrity_tests PRIVATE winios_
 winios_set_warnings(stage292_ipc_bootstrap_and_integrity_tests)
 add_test(NAME stage292_ipc_bootstrap_and_integrity_tests COMMAND stage292_ipc_bootstrap_and_integrity_tests)
 
+add_executable(stage293_zone_and_continuous_bootstrap_tests
+    tests/unit/stage293_zone_and_continuous_bootstrap_tests.cpp
+)
+target_include_directories(stage293_zone_and_continuous_bootstrap_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage293_zone_and_continuous_bootstrap_tests PRIVATE winios_core)
+winios_set_warnings(stage293_zone_and_continuous_bootstrap_tests)
+add_test(NAME stage293_zone_and_continuous_bootstrap_tests COMMAND stage293_zone_and_continuous_bootstrap_tests)
+
+add_executable(stage293_zone_semantics_and_ipc_tests
+    tests/unit/stage293_zone_semantics_and_ipc_tests.cpp
+)
+target_include_directories(stage293_zone_semantics_and_ipc_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage293_zone_semantics_and_ipc_tests PRIVATE winios_core)
+winios_set_warnings(stage293_zone_semantics_and_ipc_tests)
+add_test(NAME stage293_zone_semantics_and_ipc_tests COMMAND stage293_zone_semantics_and_ipc_tests)
+
 
 
 

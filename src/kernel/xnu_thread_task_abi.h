@@ -241,4 +241,22 @@ inline constexpr std::size_t   kSizeofKmemPageMeta      = 24;
 inline constexpr std::size_t   kKmemPageMetaMarkerOff   = 4;
 inline constexpr std::size_t   kKmemFronts              = 6;
 
+// Campaign 293: Compiler-derived Zone Allocator & Kalloc ABI constants (RELEASE_ARM64_OUT)
+inline constexpr std::size_t   kSizeofZone              = 192;
+inline constexpr std::size_t   kAlignofZone             = 64;
+inline constexpr std::size_t   kZoneSelfOff             = 0;
+inline constexpr std::size_t   kZoneStatsOff            = 8;
+inline constexpr std::size_t   kZoneNameOff             = 16;
+inline constexpr std::size_t   kZoneElemSizeOff         = 52;
+inline constexpr std::size_t   kZoneChunkPagesOff       = 56;
+inline constexpr std::size_t   kZoneChunkElemsOff       = 58;
+inline constexpr std::size_t   kZoneLockOff             = 128;
+inline constexpr std::size_t   kZoneWiredCurOff         = 140;
+inline constexpr std::size_t   kZoneElemsFreeOff        = 168;
+inline constexpr std::size_t   kZoneElemsAvailOff       = 172;
+inline constexpr std::size_t   kSizeofZoneView          = 32;
+inline constexpr std::size_t   kSizeofKallocTypeView    = 64;
+inline constexpr std::size_t   kSizeofZonePva           = 4;
+inline constexpr std::uint64_t kC293UthreadSizeVa       = 0x00783480ULL;
+
 } // namespace winios::kernel::xnu_abi

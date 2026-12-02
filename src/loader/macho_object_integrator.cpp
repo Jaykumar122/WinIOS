@@ -1407,6 +1407,8 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
     };
     std::vector<PlacementRef> placement_order;
     std::vector<PlacementRef> init_entry_refs;
+    std::vector<PlacementRef> kalloc_type_refs;
+    std::vector<PlacementRef> kalloc_var_refs;
     for (std::size_t oi = 0; oi < inputs.size(); ++oi) {
         const auto& parsed = inputs[oi].parsed;
         sec_map[oi].resize(parsed.sections.size());
@@ -1418,12 +1420,20 @@ MachOMultiObjectLinkResult MachOObjectIntegrator::link_objects(
             if (opts.group_bootdata_init_entry_set &&
                 sec.segname == "__BOOTDATA" && sec.sectname == "__init_entry_set") {
                 init_entry_refs.push_back({oi, si});
+            } else if (opts.group_bootdata_init_entry_set &&
+                sec.segname == "__DATA_CONST" && sec.sectname == "__kalloc_type") {
+                kalloc_type_refs.push_back({oi, si});
+            } else if (opts.group_bootdata_init_entry_set &&
+                sec.segname == "__DATA_CONST" && sec.sectname == "__kalloc_var") {
+                kalloc_var_refs.push_back({oi, si});
             } else {
                 placement_order.push_back({oi, si});
             }
         }
     }
     placement_order.insert(placement_order.end(), init_entry_refs.begin(), init_entry_refs.end());
+    placement_order.insert(placement_order.end(), kalloc_type_refs.begin(), kalloc_type_refs.end());
+    placement_order.insert(placement_order.end(), kalloc_var_refs.begin(), kalloc_var_refs.end());
 
     for (const auto& ref : placement_order) {
         const std::size_t oi = ref.oi;

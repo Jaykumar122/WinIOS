@@ -7974,8 +7974,6 @@ void phase31_lse_faults_and_unallocated() {
 
         0xB823F0A4u, // LSE opc 1111 (unallocated)
 
-        0xB8BFC0A4u, // LDAPR (not implemented)
-
     };
 
     for (const std::uint32_t word : rejected) {
