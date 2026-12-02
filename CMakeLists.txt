@@ -9075,6 +9075,22 @@ target_link_libraries(stage300_continuous_bsd_and_security_tests PRIVATE winios_
 winios_set_warnings(stage300_continuous_bsd_and_security_tests)
 add_test(NAME stage300_continuous_bsd_and_security_tests COMMAND stage300_continuous_bsd_and_security_tests)
 
+add_executable(stage301_vm_init_and_pageable_map_tests
+    tests/unit/stage301_vm_init_and_pageable_map_tests.cpp
+)
+target_include_directories(stage301_vm_init_and_pageable_map_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage301_vm_init_and_pageable_map_tests PRIVATE winios_core)
+winios_set_warnings(stage301_vm_init_and_pageable_map_tests)
+add_test(NAME stage301_vm_init_and_pageable_map_tests COMMAND stage301_vm_init_and_pageable_map_tests)
+
+add_executable(stage301_continuous_bsd_and_vfs_tests
+    tests/unit/stage301_continuous_bsd_and_vfs_tests.cpp
+)
+target_include_directories(stage301_continuous_bsd_and_vfs_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage301_continuous_bsd_and_vfs_tests PRIVATE winios_core)
+winios_set_warnings(stage301_continuous_bsd_and_vfs_tests)
+add_test(NAME stage301_continuous_bsd_and_vfs_tests COMMAND stage301_continuous_bsd_and_vfs_tests)
+
 
 
 
