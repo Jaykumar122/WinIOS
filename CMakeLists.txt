@@ -9091,6 +9091,22 @@ target_link_libraries(stage301_continuous_bsd_and_vfs_tests PRIVATE winios_core)
 winios_set_warnings(stage301_continuous_bsd_and_vfs_tests)
 add_test(NAME stage301_continuous_bsd_and_vfs_tests COMMAND stage301_continuous_bsd_and_vfs_tests)
 
+add_executable(stage302_kmem_suballoc_and_pageable_map_tests
+    tests/unit/stage302_kmem_suballoc_and_pageable_map_tests.cpp
+)
+target_include_directories(stage302_kmem_suballoc_and_pageable_map_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage302_kmem_suballoc_and_pageable_map_tests PRIVATE winios_core)
+winios_set_warnings(stage302_kmem_suballoc_and_pageable_map_tests)
+add_test(NAME stage302_kmem_suballoc_and_pageable_map_tests COMMAND stage302_kmem_suballoc_and_pageable_map_tests)
+
+add_executable(stage302_continuous_bsd_and_vm_tests
+    tests/unit/stage302_continuous_bsd_and_vm_tests.cpp
+)
+target_include_directories(stage302_continuous_bsd_and_vm_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage302_continuous_bsd_and_vm_tests PRIVATE winios_core)
+winios_set_warnings(stage302_continuous_bsd_and_vm_tests)
+add_test(NAME stage302_continuous_bsd_and_vm_tests COMMAND stage302_continuous_bsd_and_vm_tests)
+
 
 
 
