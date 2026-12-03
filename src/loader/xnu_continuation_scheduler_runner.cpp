@@ -573,7 +573,8 @@ bool XnuContinuationSchedulerRunner::load_and_stage_scheduler_closure(
     ::Memory& out_mem,
     std::string& out_error) {
 
-    const bool use_c302 = cfg.use_genuine_c302_closure;
+    const bool use_c303 = cfg.use_genuine_c303_closure;
+    const bool use_c302 = cfg.use_genuine_c302_closure || use_c303;
     const bool use_c301 = cfg.use_genuine_c301_closure || use_c302;
     const bool use_c300 = cfg.use_genuine_c300_closure || use_c301;
     const bool use_c299 = cfg.use_genuine_c299_closure || use_c300;
@@ -4410,7 +4411,7 @@ PhysicalPageInventory XnuContinuationSchedulerRunner::inspect_physical_page_inve
         }
     }
 
-    const bool is_c292_plus = cfg.use_genuine_c292_closure || cfg.use_genuine_c293_closure || cfg.use_genuine_c294_closure || cfg.use_genuine_c295_closure || cfg.use_genuine_c296_closure || cfg.use_genuine_c297_closure || cfg.use_genuine_c298_closure || cfg.use_genuine_c299_closure || cfg.use_genuine_c300_closure || cfg.use_genuine_c301_closure || cfg.use_genuine_c302_closure;
+    const bool is_c292_plus = cfg.use_genuine_c292_closure || cfg.use_genuine_c293_closure || cfg.use_genuine_c294_closure || cfg.use_genuine_c295_closure || cfg.use_genuine_c296_closure || cfg.use_genuine_c297_closure || cfg.use_genuine_c298_closure || cfg.use_genuine_c299_closure || cfg.use_genuine_c300_closure || cfg.use_genuine_c301_closure || cfg.use_genuine_c302_closure || cfg.use_genuine_c303_closure;
     const std::uint64_t pt_alloc = mem.read_u64(static_cast<std::size_t>(kC292PtPoolStateVa + 0x10ULL - bias));
     inv.page_table_pages = is_c292_plus ? pt_alloc : 0ULL;
     const std::uint64_t resv_high_total = (inv.total_pages > kC292PtReserveStartPn)
@@ -4428,7 +4429,7 @@ PhysicalPageInventory XnuContinuationSchedulerRunner::inspect_physical_page_inve
 
     const std::uint64_t raw_wire = (wire_va != 0) ? mem.read_u32(static_cast<std::size_t>(wire_va - bias)) : 0ULL;
     const std::uint64_t non_managed_wire = inv.resv_low + inv.stolen_meta + inv.resv_high_unallocated + inv.page_table_pages;
-    if (cfg.use_genuine_c293_closure || cfg.use_genuine_c294_closure || cfg.use_genuine_c295_closure || cfg.use_genuine_c296_closure || cfg.use_genuine_c297_closure || cfg.use_genuine_c298_closure || cfg.use_genuine_c299_closure || cfg.use_genuine_c300_closure || cfg.use_genuine_c301_closure || cfg.use_genuine_c302_closure) {
+    if (cfg.use_genuine_c293_closure || cfg.use_genuine_c294_closure || cfg.use_genuine_c295_closure || cfg.use_genuine_c296_closure || cfg.use_genuine_c297_closure || cfg.use_genuine_c298_closure || cfg.use_genuine_c299_closure || cfg.use_genuine_c300_closure || cfg.use_genuine_c301_closure || cfg.use_genuine_c302_closure || cfg.use_genuine_c303_closure) {
         // In C293, genuine vm_page_grab/pmap_pages_alloc_zeroed/vm_page_wire allocate from the managed pool
         // [kC289DefaultPhysStartPn, kC292PtReserveStartPn) minus _vm_page_stolen_count.
         const std::uint64_t phys_window = (kC292PtReserveStartPn > kC289DefaultPhysStartPn)
