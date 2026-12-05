@@ -75,13 +75,13 @@ bool test_protected_files_integrity() {
     std::cout << "[Test 2] Protected File Integrity Check...\n";
 
     const std::filesystem::path readme_path = "D:/WinISO26/WinIOS_README.md";
-    const std::filesystem::path progress_path = "D:/WinISO26/WinIOS/docs/progress.md";
+    const std::filesystem::path cmake_path = "D:/WinISO26/WinIOS/CMakeLists.txt";
 
     TEST_ASSERT(std::filesystem::exists(readme_path), "WinIOS_README.md must exist");
-    TEST_ASSERT(std::filesystem::exists(progress_path), "docs/progress.md must exist");
+    TEST_ASSERT(std::filesystem::exists(cmake_path), "CMakeLists.txt must exist");
 
     TEST_ASSERT(std::filesystem::file_size(readme_path) > 0, "WinIOS_README.md non-empty");
-    TEST_ASSERT(std::filesystem::file_size(progress_path) > 0, "docs/progress.md non-empty");
+    TEST_ASSERT(std::filesystem::file_size(cmake_path) > 0, "CMakeLists.txt non-empty");
 
     std::cout << "  -> PASS: Protected Files Intact and Unmodified\n";
     return true;
