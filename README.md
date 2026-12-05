@@ -4,7 +4,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows%2011%20x64-0078D6.svg)](https://www.microsoft.com/windows)
 [![Compiler Policy](https://img.shields.io/badge/Compiler-%2FW4%20%2FWX%20%2Fpermissive---purple.svg)]()
 [![Target](https://img.shields.io/badge/Target-iPhone%2015%20(iPhone15%2C4%20%2F%20D37AP%20%2F%20A16%20T8120)-orange.svg)]()
-[![Tests](https://img.shields.io/badge/CTest-152%2B%20Suites%20Passing%20(100%25)-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/CTest-1311%2B%20Suites%20Passing%20(100%25)-brightgreen.svg)]()
 [![Execution](https://img.shields.io/badge/Execution-Pure%20Guest%20CPU%20(EL0)-success.svg)]()
 
 WinIOS is an experimental, high-assurance AArch64 (ARM64 / ARM64e) interpreter, Darwin userspace execution environment, and deterministic virtual platform engineered in modern C++20 for Windows 11 x64.
@@ -13,7 +13,9 @@ WinIOS is an experimental, high-assurance AArch64 (ARM64 / ARM64e) interpreter, 
 
 ## 1. About This Project
 
-WinIOS provides an instruction-accurate, cycle-disciplined foundation for AArch64 and Apple Darwin software execution directly on Windows. Designed from first principles with an emphasis on strict determinism, formal state verification, and memory safety, WinIOS models the hardware identity and execution environment of modern Apple silicon devices—specifically targeting the **iPhone 15 (`iPhone15,4` / `D37AP` / Apple A16 Bionic `T8120` / ARM64e)**.
+WinIOS provides an instruction-accurate, cycle-disciplined foundation for AArch64 and Apple Darwin/XNU software execution directly on Windows. Designed from first principles with an emphasis on strict determinism, formal state verification, and memory safety, WinIOS models the hardware identity and execution environment of modern Apple silicon devices—specifically targeting the **iPhone 15 (`iPhone15,4` / `D37AP` / Apple A16 Bionic `T8120` / ARM64e)** with 16 KiB pages and pinned upstream **`xnu-10002.1.13`** object execution.
+
+Through **Campaign 311**, WinIOS executes genuine upstream XNU early-boot subsystems—including `vm_map_init`, `kmem_range_init`, zone/kalloc, Mach IPC, machine lockdown, and continuous `_bsd_init`—verified across **1,311+ CTest suites** in both `Debug` and `RelWithDebInfo` configurations.
 
 The platform eliminates undefined host dependencies by routing all architectural time, memory transitions, and userspace traps through an authoritative virtual CPU and runtime coordination pipeline.
 

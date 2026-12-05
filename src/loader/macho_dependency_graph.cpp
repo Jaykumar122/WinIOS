@@ -1,4 +1,5 @@
 #include "loader/macho_dependency_graph.h"
+#include "loader/macho_user_loader.h"
 
 #include <algorithm>
 #include <cstring>
@@ -109,7 +110,8 @@ bool MachODependencyGraph::add_binary(
         switch (cmd_hdr.cmd) {
             case kCmdLoadDylib:
             case kCmdLoadWeakDylib:
-            case kCmdReexportDylibCustom: {
+            case kCmdReexportDylibCustom:
+            case kLoadCmdLoadUpwardDylib: {
                 if (cmd_hdr.cmdsize >= sizeof(DylibCommandRaw)) {
                     DylibCommandRaw dylib_cmd{};
                     std::memcpy(&dylib_cmd, cmd_data, sizeof(dylib_cmd));
@@ -119,6 +121,7 @@ bool MachODependencyGraph::add_binary(
                     edge.resolved_path = edge.raw_path;
                     edge.is_weak = (cmd_hdr.cmd == kCmdLoadWeakDylib);
                     edge.is_reexport = (cmd_hdr.cmd == kCmdReexportDylibCustom);
+                    edge.is_upward = (cmd_hdr.cmd == kLoadCmdLoadUpwardDylib);
                     edge.current_version = dylib_cmd.current_version;
                     edge.compatibility_version = dylib_cmd.compatibility_version;
 
@@ -191,6 +194,30 @@ bool MachODependencyGraph::add_binary(
     return true;
 }
 
+bool MachODependencyGraph::add_macho_load_result(const MachOLoadResult& result, std::string_view node_id) {
+    MachODependencyNode node;
+    node.id = std::string(node_id);
+    node.install_name = result.dylib_id;
+    node.rpaths = result.rpaths;
+    node.has_main = (result.entry_point != 0);
+    node.entry_offset = result.entry_point;
+
+    for (const auto& dep : result.dylib_dependencies) {
+        MachODependencyEdge edge;
+        edge.raw_path = dep.path;
+        edge.resolved_path = dep.path;
+        edge.is_weak = dep.is_weak;
+        edge.is_reexport = dep.is_reexport;
+        edge.is_upward = dep.is_upward;
+        edge.current_version = dep.current_version;
+        edge.compatibility_version = dep.compatibility_version;
+        node.dependencies.push_back(std::move(edge));
+    }
+
+    nodes_[node.id] = std::move(node);
+    return true;
+}
+
 void MachODependencyGraph::add_node(MachODependencyNode node) {
     nodes_[node.id] = std::move(node);
 }
@@ -206,37 +233,83 @@ const MachODependencyNode* MachODependencyGraph::get_node(std::string_view node_
 std::string MachODependencyGraph::resolve_path(
     std::string_view raw_path,
     std::string_view executable_path,
-    const std::vector<std::string>& active_rpaths) const {
+    const std::vector<std::string>& active_rpaths,
+    std::string_view loader_path) const {
+
+    auto candidates = resolve_rpath_fallbacks(raw_path, executable_path, active_rpaths, loader_path);
+    if (!candidates.empty()) {
+        return candidates.front();
+    }
+    return std::string(raw_path);
+}
+
+std::vector<std::string> MachODependencyGraph::resolve_rpath_fallbacks(
+    std::string_view raw_path,
+    std::string_view executable_path,
+    const std::vector<std::string>& active_rpaths,
+    std::string_view loader_path) const {
 
     std::string path_str(raw_path);
+    std::vector<std::string> results;
+
+    std::string exec_dir = "/usr/bin";
+    auto last_slash_exec = executable_path.find_last_of('/');
+    if (last_slash_exec != std::string_view::npos) {
+        exec_dir = std::string(executable_path.substr(0, last_slash_exec));
+    }
+
+    std::string loader_dir = exec_dir;
+    if (!loader_path.empty()) {
+        auto last_slash_loader = loader_path.find_last_of('/');
+        if (last_slash_loader != std::string_view::npos) {
+            loader_dir = std::string(loader_path.substr(0, last_slash_loader));
+        } else {
+            loader_dir = std::string(loader_path);
+        }
+    }
 
     // 1. Resolve @executable_path
     const std::string kExecPrefix = "@executable_path/";
     if (path_str.rfind(kExecPrefix, 0) == 0) {
-        std::string exec_dir = "/usr/bin";
-        auto last_slash = executable_path.find_last_of('/');
-        if (last_slash != std::string_view::npos) {
-            exec_dir = std::string(executable_path.substr(0, last_slash));
-        }
-        return exec_dir + "/" + path_str.substr(kExecPrefix.size());
+        results.push_back(exec_dir + "/" + path_str.substr(kExecPrefix.size()));
+        return results;
     }
 
-    // 2. Resolve @rpath
+    // 2. Resolve @loader_path
+    const std::string kLoaderPrefix = "@loader_path/";
+    if (path_str.rfind(kLoaderPrefix, 0) == 0) {
+        results.push_back(loader_dir + "/" + path_str.substr(kLoaderPrefix.size()));
+        return results;
+    }
+
+    // 3. Resolve @rpath
     const std::string kRpathPrefix = "@rpath/";
     if (path_str.rfind(kRpathPrefix, 0) == 0) {
         std::string sub = path_str.substr(kRpathPrefix.size());
-        if (!active_rpaths.empty()) {
-            return active_rpaths.front() + "/" + sub;
+        for (const auto& rp : active_rpaths) {
+            std::string candidate_dir = rp;
+            if (candidate_dir.rfind(kExecPrefix, 0) == 0) {
+                candidate_dir = exec_dir + "/" + candidate_dir.substr(kExecPrefix.size());
+            } else if (candidate_dir.rfind(kLoaderPrefix, 0) == 0) {
+                candidate_dir = loader_dir + "/" + candidate_dir.substr(kLoaderPrefix.size());
+            }
+            if (!candidate_dir.empty() && candidate_dir.back() == '/') {
+                candidate_dir.pop_back();
+            }
+            results.push_back(candidate_dir + "/" + sub);
         }
-        return "/usr/lib/" + sub;
+        results.push_back("/usr/lib/" + sub);
+        return results;
     }
 
-    return path_str;
+    results.push_back(path_str);
+    return results;
 }
 
 DependencyResolutionResult MachODependencyGraph::resolve_dependencies(
     std::string_view root_node_id,
-    const std::set<std::string>& available_libraries) const {
+    const std::set<std::string>& available_libraries,
+    std::size_t max_depth) const {
 
     DependencyResolutionResult result;
 
@@ -249,8 +322,16 @@ DependencyResolutionResult MachODependencyGraph::resolve_dependencies(
     // Colors: 0 = unvisited, 1 = visiting (grey), 2 = visited (black)
     std::map<std::string, int> visit_state;
     std::vector<std::string> post_order;
+    std::size_t current_depth = 0;
 
     auto dfs = [&](auto& self, const std::string& current_id) -> bool {
+        if (current_depth >= max_depth) {
+            result.depth_exceeded = true;
+            result.error_message = "Dependency graph traversal exceeded maximum depth limit (" + std::to_string(max_depth) + ")";
+            return false;
+        }
+
+        current_depth++;
         visit_state[current_id] = 1;
 
         auto node = get_node(current_id);
@@ -266,10 +347,14 @@ DependencyResolutionResult MachODependencyGraph::resolve_dependencies(
                     } else {
                         result.missing_required.push_back(target);
                     }
+                    continue;
                 }
 
-                // Check cycle
+                // Upward dependencies are allowed to point back to an ancestor without creating a cycle error
                 if (visit_state[target] == 1) {
+                    if (edge.is_upward) {
+                        continue;
+                    }
                     result.has_cycle = true;
                     result.cycle_nodes.push_back(current_id);
                     result.cycle_nodes.push_back(target);
@@ -286,12 +371,17 @@ DependencyResolutionResult MachODependencyGraph::resolve_dependencies(
 
         visit_state[current_id] = 2;
         post_order.push_back(current_id);
+        current_depth--;
         return true;
     };
 
     if (!dfs(dfs, std::string(root_node_id))) {
         result.success = false;
-        result.error_message = "Dependency cycle detected in Mach-O dependency graph";
+        if (!result.depth_exceeded && !result.has_cycle) {
+            result.error_message = "Dependency resolution failed";
+        } else if (result.has_cycle && result.error_message.empty()) {
+            result.error_message = "Dependency cycle detected in Mach-O dependency graph";
+        }
         return result;
     }
 
@@ -303,6 +393,229 @@ DependencyResolutionResult MachODependencyGraph::resolve_dependencies(
     }
 
     return result;
+}
+
+// =============================================================================
+// MachoDependencyGraph (Campaign 212 Implementation)
+// =============================================================================
+
+inline constexpr std::uint32_t kLcLoadDylib212     = 0x0000000Cu;
+inline constexpr std::uint32_t kLcIdDylib212       = 0x0000000Du;
+inline constexpr std::uint32_t kLcLoadWeakDylib212 = 0x80000018u;
+inline constexpr std::uint32_t kLcReexportDylib212 = 0x8000001Fu;
+
+bool MachoDependencyGraph::parse_dependencies(
+    const std::vector<std::uint8_t>& binary,
+    std::vector<DylibDependency>& out_deps,
+    std::string* out_id,
+    std::string* out_err) {
+    out_deps.clear();
+    if (out_id) out_id->clear();
+
+    if (!MachoUserLoader::validate_header(binary.data(), binary.size(), out_err)) {
+        return false;
+    }
+
+    std::uint32_t ncmds = 0;
+    std::uint32_t sizeofcmds = 0;
+    std::memcpy(&ncmds, binary.data() + 16, sizeof(ncmds));
+    std::memcpy(&sizeofcmds, binary.data() + 20, sizeof(sizeofcmds));
+
+    if (32 + sizeofcmds > binary.size()) {
+        if (out_err) *out_err = "Mach-O load command block exceeds binary size";
+        return false;
+    }
+
+    std::size_t offset = 32;
+
+    for (std::uint32_t i = 0; i < ncmds; ++i) {
+        if (offset + 8 > binary.size()) {
+            if (out_err) *out_err = "Truncated load command header";
+            return false;
+        }
+
+        std::uint32_t cmd = 0;
+        std::uint32_t cmdsize = 0;
+        std::memcpy(&cmd, binary.data() + offset, sizeof(cmd));
+        std::memcpy(&cmdsize, binary.data() + offset + 4, sizeof(cmdsize));
+
+        if (cmdsize < 8 || offset + cmdsize > binary.size()) {
+            if (out_err) *out_err = "Invalid load command size";
+            return false;
+        }
+
+        if (cmd == kLcIdDylib212) {
+            if (cmdsize >= 24) {
+                std::uint32_t name_offset = 0;
+                std::memcpy(&name_offset, binary.data() + offset + 8, sizeof(name_offset));
+                if (name_offset < cmdsize && offset + name_offset < binary.size()) {
+                    const char* str_start = reinterpret_cast<const char*>(binary.data() + offset + name_offset);
+                    std::size_t max_len = cmdsize - name_offset;
+                    std::size_t len = 0;
+                    while (len < max_len && str_start[len] != '\0') ++len;
+                    if (out_id) *out_id = std::string(str_start, len);
+                }
+            }
+        } else if (cmd == kLcLoadDylib212 || cmd == kLcLoadWeakDylib212 || cmd == kLcReexportDylib212) {
+            if (cmdsize >= 24) {
+                std::uint32_t name_offset = 0;
+                std::uint32_t cur_ver = 0;
+                std::uint32_t compat_ver = 0;
+                std::memcpy(&name_offset, binary.data() + offset + 8, sizeof(name_offset));
+                std::memcpy(&cur_ver, binary.data() + offset + 16, sizeof(cur_ver));
+                std::memcpy(&compat_ver, binary.data() + offset + 20, sizeof(compat_ver));
+
+                if (name_offset < cmdsize && offset + name_offset < binary.size()) {
+                    const char* str_start = reinterpret_cast<const char*>(binary.data() + offset + name_offset);
+                    std::size_t max_len = cmdsize - name_offset;
+                    std::size_t len = 0;
+                    while (len < max_len && str_start[len] != '\0') ++len;
+
+                    DylibDependency dep;
+                    dep.raw_path = std::string(str_start, len);
+                    dep.current_version = cur_ver;
+                    dep.compatibility_version = compat_ver;
+                    dep.is_weak = (cmd == kLcLoadWeakDylib212);
+                    dep.is_reexport = (cmd == kLcReexportDylib212);
+
+                    auto slash = dep.raw_path.find_last_of('/');
+                    if (slash != std::string::npos) {
+                        dep.resolved_name = dep.raw_path.substr(slash + 1);
+                    } else {
+                        dep.resolved_name = dep.raw_path;
+                    }
+
+                    out_deps.push_back(std::move(dep));
+                }
+            }
+        }
+
+        offset += cmdsize;
+    }
+
+    return true;
+}
+
+bool MachoDependencyGraph::add_image(
+    const std::string& name,
+    const std::vector<std::uint8_t>& binary,
+    std::string* out_err) {
+    if (nodes_.size() >= kMaxDependencies) {
+        if (out_err) *out_err = "Maximum dependency count exceeded (" + std::to_string(kMaxDependencies) + ")";
+        return false;
+    }
+
+    if (nodes_.find(name) != nodes_.end()) {
+        if (out_err) *out_err = "Duplicate image name: " + name;
+        return false;
+    }
+
+    std::vector<DylibDependency> deps;
+    std::string dylib_id;
+    if (!parse_dependencies(binary, deps, &dylib_id, out_err)) {
+        return false;
+    }
+
+    DependencyNode node;
+    node.name = name;
+    node.dylib_id = dylib_id;
+    node.binary_data = binary;
+    node.dependencies = std::move(deps);
+
+    nodes_[name] = std::move(node);
+    return true;
+}
+
+bool MachoDependencyGraph::resolve_load_order(
+    const std::string& root_name,
+    std::vector<std::string>& out_load_order,
+    std::string* out_err) const {
+    out_load_order.clear();
+
+    auto it = nodes_.find(root_name);
+    if (it == nodes_.end()) {
+        if (out_err) *out_err = "Root binary '" + root_name + "' not found in dependency graph";
+        return false;
+    }
+
+    std::vector<std::string> visiting;
+    std::vector<std::string> visited;
+    std::vector<std::string> order;
+
+    if (!dfs_resolve(root_name, 0, visiting, visited, order, out_err)) {
+        return false;
+    }
+
+    out_load_order = std::move(order);
+    return true;
+}
+
+bool MachoDependencyGraph::dfs_resolve(
+    const std::string& current,
+    std::size_t depth,
+    std::vector<std::string>& visiting,
+    std::vector<std::string>& visited,
+    std::vector<std::string>& order,
+    std::string* out_err) const {
+    if (depth >= kMaxDepth) {
+        if (out_err) *out_err = "Dependency traversal depth exceeded (" + std::to_string(kMaxDepth) + ")";
+        return false;
+    }
+
+    if (std::find(visiting.begin(), visiting.end(), current) != visiting.end()) {
+        if (out_err) *out_err = "Dependency cycle detected involving '" + current + "'";
+        return false;
+    }
+
+    visiting.push_back(current);
+
+    auto node_it = nodes_.find(current);
+    if (node_it == nodes_.end()) {
+        if (out_err) *out_err = "Node '" + current + "' not found";
+        return false;
+    }
+
+    for (const auto& dep : node_it->second.dependencies) {
+        std::string target_key;
+        if (nodes_.find(dep.resolved_name) != nodes_.end()) {
+            target_key = dep.resolved_name;
+        } else if (nodes_.find(dep.raw_path) != nodes_.end()) {
+            target_key = dep.raw_path;
+        } else {
+            for (const auto& [k, node] : nodes_) {
+                if (node.dylib_id == dep.raw_path || node.dylib_id == dep.resolved_name || node.name == dep.resolved_name) {
+                    target_key = k;
+                    break;
+                }
+            }
+        }
+
+        if (target_key.empty()) {
+            if (dep.is_weak) {
+                continue;
+            }
+            if (out_err) *out_err = "Missing required dynamic library: '" + dep.raw_path + "'";
+            return false;
+        }
+
+        if (target_key == current) {
+            continue;
+        }
+
+        if (std::find(visited.begin(), visited.end(), target_key) != visited.end()) {
+            continue;
+        }
+
+        if (!dfs_resolve(target_key, depth + 1, visiting, visited, order, out_err)) {
+            return false;
+        }
+    }
+
+    visiting.pop_back();
+    visited.push_back(current);
+    order.push_back(current);
+
+    return true;
 }
 
 } // namespace winios::loader

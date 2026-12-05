@@ -9,7 +9,15 @@
 
 #include "memory/memory.h"
 
+namespace winios::memory {
+class DarwinVmSpace;
+}
+
 namespace winios::loader {
+
+class DyldEngine;
+struct DyldRebaseRecord;
+struct DyldBindingRecord;
 
 // -----------------------------------------------------------------------------
 // Mach-O Public Constants for Userspace
@@ -117,6 +125,21 @@ struct MachOLinkeditDataRaw {
     std::uint32_t dataoff{0};
     std::uint32_t datasize{0};
 };
+
+struct MachOSection64Raw {
+    char          sectname[16]{0};
+    char          segname[16]{0};
+    std::uint64_t addr{0};
+    std::uint64_t size{0};
+    std::uint32_t offset{0};
+    std::uint32_t align{0};
+    std::uint32_t reloff{0};
+    std::uint32_t nreloc{0};
+    std::uint32_t flags{0};
+    std::uint32_t reserved1{0};
+    std::uint32_t reserved2{0};
+    std::uint32_t reserved3{0};
+};
 #pragma pack(pop)
 
 // -----------------------------------------------------------------------------
@@ -186,7 +209,9 @@ struct UserspaceLoadResult {
     bool                     is_pie{false};
     std::string              dylinker_path;
     std::vector<UserspaceDylibDep> dylibs;
+    std::vector<std::string> rpaths;
     std::vector<UserspaceSegment>  segments;
+    std::vector<std::uint64_t> mod_init_funcs;
     std::string              min_os_version;
     std::string              sdk_version;
     bool                     has_code_signature{false};
@@ -233,6 +258,22 @@ public:
         std::size_t size,
         Memory& memory,
         const UserspaceLoadConfig& config);
+
+    // Load binary segments into DarwinVmSpace enforcing Apple Silicon 16KB W^X protections
+    [[nodiscard]] static UserspaceLoadResult load_into_vm_space(
+        const void* data,
+        std::size_t size,
+        memory::DarwinVmSpace& vm_space,
+        const UserspaceLoadConfig& config);
+
+    // Relocate and finalize protections for mapped Mach-O segments in DarwinVmSpace
+    [[nodiscard]] static bool relocate_and_finalize_protections(
+        memory::DarwinVmSpace& vm_space,
+        const UserspaceLoadResult& load_info,
+        const DyldEngine& dyld_engine,
+        const std::vector<DyldRebaseRecord>& rebases,
+        const std::vector<DyldBindingRecord>& bindings,
+        std::string& out_error);
 
     // Initial userspace stack builder conforming to ARM64 Darwin ABI
     [[nodiscard]] static bool construct_initial_stack(

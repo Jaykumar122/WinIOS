@@ -163,6 +163,10 @@ public:
         return ((hcr_el2_ & 0x1ULL) != 0) && (current_el < 2);
     }
     bool is_alignment_check_enabled() const noexcept { return (sctlr_el1_ & 0x2ULL) != 0; }
+    bool is_sp_alignment_check_enabled(unsigned current_el) const noexcept {
+        return current_el == 0 ? ((sctlr_el1_ & (1ULL << 4u)) != 0)
+                               : ((sctlr_el1_ & (1ULL << 3u)) != 0);
+    }
     bool is_wxn_enabled() const noexcept { return (sctlr_el1_ & (1ULL << 19u)) != 0; }
 
     // Stage 60: Translation Granule support
@@ -193,6 +197,40 @@ public:
         return (base_addr & mask) == 0;
     }
 
+    // TCR_EL1 architectural helpers (IPS, 16-bit ASID, TBI/TBID)
+    unsigned get_ips_bits() const noexcept {
+        switch ((tcr_el1_ >> 32u) & 0x7u) {
+        case 0u: return 48u; // Unset IPS defaults to 48-bit PA for legacy compatibility
+        case 1u: return 36u;
+        case 2u: return 40u;
+        case 3u: return 42u;
+        case 4u: return 44u;
+        case 5u: return 48u;
+        case 6u: return 52u;
+        default: return 48u;
+        }
+    }
+
+    bool is_16bit_asid() const noexcept {
+        return (tcr_el1_ & (1ULL << 36u)) != 0;
+    }
+
+    bool is_tbi_enabled_for(bool is_ttbr1, AccessKind access) const noexcept {
+        const bool tbi = is_ttbr1 ? ((tcr_el1_ & (1ULL << 38u)) != 0)
+                                  : ((tcr_el1_ & (1ULL << 37u)) != 0);
+        if (!tbi) {
+            return false;
+        }
+        if (access == AccessKind::Execute) {
+            const bool tbid = is_ttbr1 ? ((tcr_el1_ & (1ULL << 52u)) != 0)
+                                       : ((tcr_el1_ & (1ULL << 51u)) != 0);
+            if (tbid) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     // Granule-aware descriptor validation
     bool validate_descriptor_for_granule(
         unsigned level,
@@ -221,6 +259,7 @@ public:
     void invalidate_tlb_vaa(std::uint64_t va, bool last_level_only = false) noexcept;
     void invalidate_tlb_vmid(std::uint16_t vmid) noexcept;
     void invalidate_tlb_ipas2(std::uint64_t ipa, std::uint16_t vmid) noexcept;
+    void invalidate_tlb_alle2() noexcept;
 
     bool is_tlb_enabled() const noexcept { return tlb_enabled_; }
     void set_tlb_enabled(bool enabled) noexcept { tlb_enabled_ = enabled; }

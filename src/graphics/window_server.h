@@ -15,8 +15,20 @@ namespace winios::graphics {
 // -----------------------------------------------------------------------------
 enum class PixelFormat {
     B8G8R8A8_UNORM, // Standard 32-bit BGRA (Little-Endian ARGB/BGRA on Windows)
-    R8G8B8A8_UNORM  // Standard 32-bit RGBA
+    R8G8B8A8_UNORM, // Standard 32-bit RGBA
+    R5G6B5_UNORM    // Standard 16-bit RGB565 (5 bits red, 6 bits green, 5 bits blue)
 };
+
+[[nodiscard]] constexpr std::uint32_t bytes_per_pixel(PixelFormat fmt) noexcept {
+    switch (fmt) {
+    case PixelFormat::R5G6B5_UNORM:
+        return 2u;
+    case PixelFormat::B8G8R8A8_UNORM:
+    case PixelFormat::R8G8B8A8_UNORM:
+    default:
+        return 4u;
+    }
+}
 
 struct Rect {
     std::uint32_t x{0};
@@ -30,6 +42,32 @@ struct Rect {
 
     [[nodiscard]] bool contains(std::uint32_t px, std::uint32_t py) const noexcept {
         return px >= x && px < (x + width) && py >= y && py < (y + height);
+    }
+
+    [[nodiscard]] bool contains(const Rect& o) const noexcept {
+        if (o.empty()) return true;
+        if (empty()) return false;
+        return o.x >= x && (o.x + o.width) <= (x + width) &&
+               o.y >= y && (o.y + o.height) <= (y + height);
+    }
+
+    [[nodiscard]] Rect union_with(const Rect& o) const noexcept {
+        if (empty()) return o;
+        if (o.empty()) return *this;
+        std::uint32_t x0 = std::min(x, o.x);
+        std::uint32_t y0 = std::min(y, o.y);
+        std::uint32_t x1 = std::max(x + width, o.x + o.width);
+        std::uint32_t y1 = std::max(y + height, o.y + o.height);
+        return Rect{x0, y0, x1 - x0, y1 - y0};
+    }
+
+    [[nodiscard]] Rect intersect_with(const Rect& o) const noexcept {
+        std::uint32_t x0 = std::max(x, o.x);
+        std::uint32_t y0 = std::max(y, o.y);
+        std::uint32_t x1 = std::min(x + width, o.x + o.width);
+        std::uint32_t y1 = std::min(y + height, o.y + o.height);
+        if (x0 >= x1 || y0 >= y1) return Rect{0, 0, 0, 0};
+        return Rect{x0, y0, x1 - x0, y1 - y0};
     }
 };
 

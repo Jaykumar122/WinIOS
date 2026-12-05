@@ -12,7 +12,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 function(winios_set_warnings target)
     if(MSVC)
-        target_compile_options(${target} PRIVATE /W4 /permissive-)
+        target_compile_options(${target} PRIVATE /W4 /permissive- /FS)
     else()
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
     endif()
@@ -21,6 +21,11 @@ endfunction()
 # Emulator core, shared by the demo executable and the unit tests.
 add_library(winios_core STATIC
     src/cpu/cpu.cpp
+    src/cpu/arm64_cpu_boot_state.cpp
+    src/cpu/kernel_exception_vectors.cpp
+    src/cpu/kernel_boot_timer_interrupt.cpp
+    src/cpu/deterministic_virtual_timer.cpp
+    src/cpu/early_scheduler_accounting.cpp
     src/cpu/sysreg.cpp
     src/cpu/darwin_sysreg_compat.cpp
     src/cpu/pointer_auth.cpp
@@ -33,15 +38,19 @@ add_library(winios_core STATIC
     src/cpu/smp_cluster.cpp
     src/cpu/smp_core_state.cpp
     src/cpu/smp_topology.cpp
+    src/cpu/guest_memory_order.cpp
     src/device/virtual_device.cpp
     src/device/virtual_device_bus.cpp
     src/device/virtual_dma_engine.cpp
     src/device/virtual_dma_device.cpp
+    src/device/virtual_iommu.cpp
     src/device/virtual_uart_device.cpp
     src/device/virtual_platform.cpp
     src/device/fdt_builder.cpp
     src/device/apple_devicetree.cpp
+    src/device/kernel_boot_devicetree.cpp
     src/device/apple_devicetree_handoff.cpp
+    src/device/mmio_diagnostics.cpp
     src/device/apple_aic.cpp
     src/device/apple_pmgr.cpp
     src/device/apple_display.cpp
@@ -49,6 +58,7 @@ add_library(winios_core STATIC
     src/device/apple_hardware_profile.cpp
     src/firmware/virtual_firmware.cpp
     src/firmware/apple_boot_config_manager.cpp
+    src/firmware/kernel_boot_args_builder.cpp
     src/device/dma_payload_store.cpp
     src/device/recording_recovery.cpp
     src/reference/independent_reference_model.cpp
@@ -67,6 +77,7 @@ add_library(winios_core STATIC
     src/loader/initramfs_loader.cpp
     src/loader/rootfs_builder.cpp
     src/loader/macho_loader.cpp
+    src/loader/synthetic_kernel_loader.cpp
     src/loader/ramdisk_loader.cpp
     src/loader/apple_boot_artifact_inventory.cpp
     src/loader/apple_artifact_admission.cpp
@@ -76,10 +87,99 @@ add_library(winios_core STATIC
     src/loader/dyld_engine.cpp
     src/loader/real_artifact_harness.cpp
     src/loader/macho_corpus_builder.cpp
+    src/loader/macho_fixture_corpus.cpp
+    src/loader/kernel_image_parser.cpp
+    src/loader/kernel_image_mapper.cpp
+    src/loader/kernel_interval_map.cpp
+    src/runtime/kernel_boot_coordinator.cpp
+    src/runtime/early_kernel_services.cpp
+    src/runtime/smp_kernel_boot_manager.cpp
+    src/loader/independent_kernel_fixture.cpp
+    src/loader/xnu_bootstrap_continuation.cpp
+    src/loader/xnu_genuine_init_builder.cpp
+    src/loader/xnu_instruction_provenance_tracker.cpp
+    src/memory/xnu_page_allocator.cpp
     src/loader/macho_dependency_graph.cpp
+    src/loader/macho_object_integrator.cpp
+    src/loader/xnu_continuation_scheduler_runner.cpp
     src/loader/shared_library_mapper.cpp
     src/memory/memory.cpp
+    src/memory/unified_memory.cpp
+    src/memory/darwin_vm_object.cpp
+    src/memory/memory_attributes.cpp
+    src/memory/stage2_mmu.cpp
     src/memory/apple_physical_memory_map.cpp
+    src/memory/kernel_memory_layout.cpp
+    src/memory/boot_memory_descriptor.cpp
+    src/memory/physical_page_manager.cpp
+    src/memory/virtual_page_table.cpp
+    src/memory/demand_paging_manager.cpp
+    src/memory/kernel_heap_allocator.cpp
+    src/memory/xnu_vm_map.cpp
+    src/memory/xnu_zone_allocator.cpp
+    src/memory/xnu_typed_allocator.cpp
+    src/memory/canonical_physical_memory_map.cpp
+    src/memory/independent_stack_exception_auditor.cpp
+    src/memory/user_address_space.cpp
+    src/memory/guest_memory_validator.cpp
+    src/kernel/task.cpp
+    src/kernel/thread.cpp
+    src/kernel/bsd_process.cpp
+    src/services/service_manager.cpp
+    src/kernel/process_spawner.cpp
+    src/kernel/arm_trap_frame.cpp
+    src/kernel/user_stack.cpp
+    src/kernel/user_syscall_dispatcher.cpp
+    src/kernel/guest_trace_logger.cpp
+    src/kernel/context_switch.cpp
+    src/kernel/scheduler.cpp
+    src/kernel/preemption_timer.cpp
+    src/kernel/smp_scheduler.cpp
+    src/kernel/sync.cpp
+    src/kernel/syscall_dispatcher.cpp
+    src/kernel/ipc.cpp
+    src/kernel/pipe.cpp
+    src/kernel/bootstrap_registry.cpp
+    src/kernel/init_coordinator.cpp
+    src/kernel/multi_process_scheduler.cpp
+    src/loader/macho_user_loader.cpp
+    src/loader/macho_dependency_graph.cpp
+    src/loader/guest_dynamic_loader.cpp
+    src/loader/app_inspector.cpp
+    src/vfs/vfs.cpp
+    src/crypto/sha256.cpp
+    src/crypto/sha512.cpp
+    src/crypto/ed25519.cpp
+    src/storage/isolated_storage.cpp
+    src/packaging/app_package.cpp
+    src/packaging/app_registry.cpp
+    src/packaging/package_installer.cpp
+    src/packaging/canonical_path_validator.cpp
+    src/security/capability_manager.cpp
+    src/security/security_utils.cpp
+    src/security/publisher_trust_store.cpp
+    src/security/developer_keystore.cpp
+    src/kernel/app_supervisor.cpp
+    src/services/configuration_service.cpp
+    src/services/diagnostics_service.cpp
+    src/devices/device_registry.cpp
+    src/devices/display_service.cpp
+    src/devices/input_device_service.cpp
+    src/devices/audio_service.cpp
+    src/devices/sensor_service.cpp
+    src/devices/network_service.cpp
+    src/devices/clock_service.cpp
+    src/devices/lifecycle_service.cpp
+    src/devices/notification_service.cpp
+    src/graphics/desktop_launcher.cpp
+    src/runtime/system_clipboard.cpp
+    src/apps/sample_apps.cpp
+    src/runtime/userspace_coordinator.cpp
+    src/kernel/handle_table.cpp
+    src/kernel/driver_manager.cpp
+    src/kernel/panic.cpp
+    src/kernel/cpu_context.cpp
+    src/kernel/exception_frame_manager.cpp
     src/runtime/guest_runtime.cpp
     src/runtime/guest_syscall_dispatcher.cpp
     src/runtime/elf_session.cpp
@@ -95,6 +195,10 @@ add_library(winios_core STATIC
     src/runtime/linux_boot_snapshot.cpp
     src/runtime/darwin_boot_session.cpp
     src/runtime/darwin_syscall_dispatcher.cpp
+    src/runtime/darwin_process_startup.cpp
+    src/runtime/darwin_thread_runtime.cpp
+    src/runtime/darwin_sync_primitives.cpp
+    src/runtime/darwin_application_runner.cpp
     src/runtime/darwin_mach_ipc.cpp
     src/runtime/darwin_bsd_subsystem.cpp
     src/runtime/darwin_userspace_engine.cpp
@@ -112,6 +216,54 @@ add_library(winios_core STATIC
     src/runtime/apple_xnu_early_boot.cpp
     src/ui/display_window.cpp
     src/graphics/window_server.cpp
+    src/graphics/virtual_display.cpp
+    src/graphics/display_surface.cpp
+    src/graphics/window_manager.cpp
+    src/graphics/window_decorations.cpp
+    src/graphics/multi_window_compositor.cpp
+    src/graphics/desktop_controller.cpp
+    src/documents/document_registry.cpp
+    src/documents/document_stream_manager.cpp
+    src/documents/file_picker_service.cpp
+    src/documents/recent_document_manager.cpp
+    src/documents/desktop_session_manager.cpp
+    src/settings/settings_schema.cpp
+    src/settings/system_state_manager.cpp
+    src/settings/appearance_service.cpp
+    src/settings/control_center_service.cpp
+    src/settings/task_manager.cpp
+    src/settings/accessibility_service.cpp
+    src/graphics/window_animator.cpp
+    src/graphics/compositor.cpp
+    src/graphics/frame_scheduler.cpp
+    src/graphics/display_snapshot.cpp
+    src/graphics/frame_accounting.cpp
+    src/renderer/software_renderer.cpp
+    src/renderer/d3d11_renderer.cpp
+    src/renderer/presentation_pacer.cpp
+    src/input/virtual_input_device.cpp
+    src/input/touch_event_queue.cpp
+    src/input/host_input_queue.cpp
+    src/input/coordinate_normalizer.cpp
+    src/input/gesture_recognizer.cpp
+    src/input/input_router.cpp
+    src/runtime/guest_ui_runtime.cpp
+    src/runtime/guest_event_services.cpp
+    src/runtime/ui/theme.cpp
+    src/runtime/ui/render_context.cpp
+    src/runtime/ui/text_renderer.cpp
+    src/runtime/ui/view.cpp
+    src/runtime/ui/view_group.cpp
+    src/runtime/ui/layout_engine.cpp
+    src/runtime/ui/controls.cpp
+    src/runtime/ui/event_loop.cpp
+    src/runtime/ui/gesture_recognizer.cpp
+    src/runtime/ui/event_dispatcher.cpp
+    src/kernel/app_lifecycle_manager.cpp
+    src/loader/app_package.cpp
+    src/kernel/app_preferences.cpp
+    src/runtime/ui/counter_app_view.cpp
+    src/runtime/ui/notes_app_view.cpp
     src/app/elf_session_cli.cpp
     src/app/linux_boot_cli.cpp
     src/app/darwin_boot_cli.cpp
@@ -156,15 +308,35 @@ add_library(winios_core STATIC
     src/replay/smp_replay_reader.cpp
     src/replay/smp_replay_cursor.cpp
     src/replay/smp_replay_coordinator.cpp
+    src/runtime/guest_app_contract.cpp
+    src/runtime/crt/mini_crt.cpp
+    src/runtime/guest_allocator.cpp
+    src/runtime/guest_runtime_lifecycle.cpp
+    src/runtime/guest_storage_api.cpp
+    src/runtime/guest_event_loop.cpp
+    src/runtime/guest_async_io.cpp
+    src/runtime/guest_ipc.cpp
+    src/resources/resource_bundle.cpp
+    src/resources/resource_manager.cpp
+    src/runtime/ui/font_engine.cpp
+    src/runtime/ui/guest_ui_framework.cpp
+    src/runtime/ui/guest_layout_engine.cpp
+    src/runtime/app_lifecycle.cpp
+    src/runtime/app_preferences.cpp
+    src/apps/campaign217_apps.cpp
+    src/runtime/execution_boundary.cpp
 )
 
 target_include_directories(winios_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
 
 if(WIN32)
     # GetProcessMemoryInfo / PROCESS_MEMORY_COUNTERS_EX for Stage 21 memory probes.
-    target_link_libraries(winios_core PUBLIC psapi)
+    # bcrypt for cryptographic random generation (Campaign 231)
+    # crypt32 for DPAPI key protection (Campaign 232)
+    target_link_libraries(winios_core PUBLIC psapi bcrypt crypt32)
 endif()
 
 winios_set_warnings(winios_core)
@@ -1068,6 +1240,589 @@ if(BUILD_TESTING)
     add_test(NAME stage199_replay_and_reliability_tests COMMAND stage199_replay_and_reliability_tests)
     set_tests_properties(stage199_replay_and_reliability_tests PROPERTIES TIMEOUT 60)
 
+    add_executable(stage_r3_real_artifact_execution_tests tests/unit/stage_r3_real_artifact_execution_tests.cpp)
+    target_link_libraries(stage_r3_real_artifact_execution_tests PRIVATE winios_core)
+    winios_set_warnings(stage_r3_real_artifact_execution_tests)
+    add_test(NAME stage_r3_real_artifact_execution_tests COMMAND stage_r3_real_artifact_execution_tests)
+    set_tests_properties(stage_r3_real_artifact_execution_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(adr_adrp_conformance_tests tests/unit/adr_adrp_conformance_tests.cpp)
+    target_link_libraries(adr_adrp_conformance_tests PRIVATE winios_core)
+    winios_set_warnings(adr_adrp_conformance_tests)
+    add_test(NAME adr_adrp_conformance_tests COMMAND adr_adrp_conformance_tests)
+    set_tests_properties(adr_adrp_conformance_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_s1_compiler_generated_execution_tests tests/unit/stage_s1_compiler_generated_execution_tests.cpp)
+    target_link_libraries(stage_s1_compiler_generated_execution_tests PRIVATE winios_core)
+    winios_set_warnings(stage_s1_compiler_generated_execution_tests)
+    add_test(NAME stage_s1_compiler_generated_execution_tests COMMAND stage_s1_compiler_generated_execution_tests)
+    set_tests_properties(stage_s1_compiler_generated_execution_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_s2_real_dylib_execution_tests tests/unit/stage_s2_real_dylib_execution_tests.cpp)
+    target_link_libraries(stage_s2_real_dylib_execution_tests PRIVATE winios_core)
+    winios_set_warnings(stage_s2_real_dylib_execution_tests)
+    add_test(NAME stage_s2_real_dylib_execution_tests COMMAND stage_s2_real_dylib_execution_tests)
+    set_tests_properties(stage_s2_real_dylib_execution_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_t0_stack_protector_tests tests/unit/stage_t0_stack_protector_tests.cpp)
+    target_link_libraries(stage_t0_stack_protector_tests PRIVATE winios_core)
+    winios_set_warnings(stage_t0_stack_protector_tests)
+    add_test(NAME stage_t0_stack_protector_tests COMMAND stage_t0_stack_protector_tests)
+    set_tests_properties(stage_t0_stack_protector_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_t1_ios_target_tests tests/unit/stage_t1_ios_target_tests.cpp)
+    target_link_libraries(stage_t1_ios_target_tests PRIVATE winios_core)
+    winios_set_warnings(stage_t1_ios_target_tests)
+    add_test(NAME stage_t1_ios_target_tests COMMAND stage_t1_ios_target_tests)
+    set_tests_properties(stage_t1_ios_target_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_t2_three_image_chain_tests tests/unit/stage_t2_three_image_chain_tests.cpp)
+    target_link_libraries(stage_t2_three_image_chain_tests PRIVATE winios_core)
+    winios_set_warnings(stage_t2_three_image_chain_tests)
+    add_test(NAME stage_t2_three_image_chain_tests COMMAND stage_t2_three_image_chain_tests)
+    set_tests_properties(stage_t2_three_image_chain_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_t3_initializers_and_tlv_tests tests/unit/stage_t3_initializers_and_tlv_tests.cpp)
+    target_link_libraries(stage_t3_initializers_and_tlv_tests PRIVATE winios_core)
+    winios_set_warnings(stage_t3_initializers_and_tlv_tests)
+    add_test(NAME stage_t3_initializers_and_tlv_tests COMMAND stage_t3_initializers_and_tlv_tests)
+    set_tests_properties(stage_t3_initializers_and_tlv_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_t4_arm64e_probe_tests tests/unit/stage_t4_arm64e_probe_tests.cpp)
+    target_link_libraries(stage_t4_arm64e_probe_tests PRIVATE winios_core)
+    winios_set_warnings(stage_t4_arm64e_probe_tests)
+    add_test(NAME stage_t4_arm64e_probe_tests COMMAND stage_t4_arm64e_probe_tests)
+    set_tests_properties(stage_t4_arm64e_probe_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_u1_guest_minidyld_tests tests/unit/stage_u1_guest_minidyld_tests.cpp)
+    target_link_libraries(stage_u1_guest_minidyld_tests PRIVATE winios_core)
+    winios_set_warnings(stage_u1_guest_minidyld_tests)
+    add_test(NAME stage_u1_guest_minidyld_tests COMMAND stage_u1_guest_minidyld_tests)
+    set_tests_properties(stage_u1_guest_minidyld_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_u2_libsystem_lite_tests tests/unit/stage_u2_libsystem_lite_tests.cpp)
+    target_link_libraries(stage_u2_libsystem_lite_tests PRIVATE winios_core)
+    winios_set_warnings(stage_u2_libsystem_lite_tests)
+    add_test(NAME stage_u2_libsystem_lite_tests COMMAND stage_u2_libsystem_lite_tests)
+    set_tests_properties(stage_u2_libsystem_lite_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_u3_real_mach_trap_tests tests/unit/stage_u3_real_mach_trap_tests.cpp)
+    target_link_libraries(stage_u3_real_mach_trap_tests PRIVATE winios_core)
+    winios_set_warnings(stage_u3_real_mach_trap_tests)
+    add_test(NAME stage_u3_real_mach_trap_tests COMMAND stage_u3_real_mach_trap_tests)
+    set_tests_properties(stage_u3_real_mach_trap_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_v0_chained_fixups_tests tests/unit/stage_v0_chained_fixups_tests.cpp)
+    target_link_libraries(stage_v0_chained_fixups_tests PRIVATE winios_core)
+    winios_set_warnings(stage_v0_chained_fixups_tests)
+    add_test(NAME stage_v0_chained_fixups_tests COMMAND stage_v0_chained_fixups_tests)
+    set_tests_properties(stage_v0_chained_fixups_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_v1_userspace_memory_model_tests tests/unit/stage_v1_userspace_memory_model_tests.cpp)
+    target_link_libraries(stage_v1_userspace_memory_model_tests PRIVATE winios_core)
+    winios_set_warnings(stage_v1_userspace_memory_model_tests)
+    add_test(NAME stage_v1_userspace_memory_model_tests COMMAND stage_v1_userspace_memory_model_tests)
+    set_tests_properties(stage_v1_userspace_memory_model_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(diff_winios_runner tests/tools/diff_cpu/diff_winios_runner.cpp)
+    target_link_libraries(diff_winios_runner PRIVATE winios_core)
+    winios_set_warnings(diff_winios_runner)
+
+    add_executable(stage_v2_differential_cpu_tests tests/unit/stage_v2_differential_cpu_tests.cpp)
+    target_link_libraries(stage_v2_differential_cpu_tests PRIVATE winios_core)
+    winios_set_warnings(stage_v2_differential_cpu_tests)
+    add_test(NAME stage_v2_differential_cpu_tests COMMAND stage_v2_differential_cpu_tests)
+    set_tests_properties(stage_v2_differential_cpu_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_v3_large_opensource_tests tests/unit/stage_v3_large_opensource_tests.cpp)
+    target_link_libraries(stage_v3_large_opensource_tests PRIVATE winios_core)
+    winios_set_warnings(stage_v3_large_opensource_tests)
+    add_test(NAME stage_v3_large_opensource_tests COMMAND stage_v3_large_opensource_tests)
+    set_tests_properties(stage_v3_large_opensource_tests PROPERTIES TIMEOUT 120)
+
+    add_executable(stage_192_2_macho_hardening_tests tests/unit/stage_192_2_macho_hardening_tests.cpp)
+    target_link_libraries(stage_192_2_macho_hardening_tests PRIVATE winios_core)
+    winios_set_warnings(stage_192_2_macho_hardening_tests)
+    add_test(NAME stage_192_2_macho_hardening_tests COMMAND stage_192_2_macho_hardening_tests)
+    set_tests_properties(stage_192_2_macho_hardening_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_192_3_chained_fixups_conformance_tests tests/unit/stage_192_3_chained_fixups_conformance_tests.cpp)
+    target_link_libraries(stage_192_3_chained_fixups_conformance_tests PRIVATE winios_core)
+    winios_set_warnings(stage_192_3_chained_fixups_conformance_tests)
+    add_test(NAME stage_192_3_chained_fixups_conformance_tests COMMAND stage_192_3_chained_fixups_conformance_tests)
+    set_tests_properties(stage_192_3_chained_fixups_conformance_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_192_4_dyld_binding_tests tests/unit/stage_192_4_dyld_binding_tests.cpp)
+    target_link_libraries(stage_192_4_dyld_binding_tests PRIVATE winios_core)
+    winios_set_warnings(stage_192_4_dyld_binding_tests)
+    add_test(NAME stage_192_4_dyld_binding_tests COMMAND stage_192_4_dyld_binding_tests)
+    set_tests_properties(stage_192_4_dyld_binding_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_192_5_multi_image_graph_tests tests/unit/stage_192_5_multi_image_graph_tests.cpp)
+    target_link_libraries(stage_192_5_multi_image_graph_tests PRIVATE winios_core)
+    winios_set_warnings(stage_192_5_multi_image_graph_tests)
+    add_test(NAME stage_192_5_multi_image_graph_tests COMMAND stage_192_5_multi_image_graph_tests)
+    set_tests_properties(stage_192_5_multi_image_graph_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_192_6_libsystem_abi_tests tests/unit/stage_192_6_libsystem_abi_tests.cpp)
+    target_link_libraries(stage_192_6_libsystem_abi_tests PRIVATE winios_core)
+    winios_set_warnings(stage_192_6_libsystem_abi_tests)
+    add_test(NAME stage_192_6_libsystem_abi_tests COMMAND stage_192_6_libsystem_abi_tests)
+    set_tests_properties(stage_192_6_libsystem_abi_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_192_7_virtual_memory_tests tests/unit/stage_192_7_virtual_memory_tests.cpp)
+    target_link_libraries(stage_192_7_virtual_memory_tests PRIVATE winios_core)
+    winios_set_warnings(stage_192_7_virtual_memory_tests)
+    add_test(NAME stage_192_7_virtual_memory_tests COMMAND stage_192_7_virtual_memory_tests)
+    set_tests_properties(stage_192_7_virtual_memory_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_192_8_bsd_syscall_tests tests/unit/stage_192_8_bsd_syscall_tests.cpp)
+    target_link_libraries(stage_192_8_bsd_syscall_tests PRIVATE winios_core)
+    winios_set_warnings(stage_192_8_bsd_syscall_tests)
+    add_test(NAME stage_192_8_bsd_syscall_tests COMMAND stage_192_8_bsd_syscall_tests)
+    set_tests_properties(stage_192_8_bsd_syscall_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_192_9_vfs_tests tests/unit/stage_192_9_vfs_tests.cpp)
+    target_link_libraries(stage_192_9_vfs_tests PRIVATE winios_core)
+    winios_set_warnings(stage_192_9_vfs_tests)
+    add_test(NAME stage_192_9_vfs_tests COMMAND stage_192_9_vfs_tests)
+    set_tests_properties(stage_192_9_vfs_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_192_10_mach_ipc_tests tests/unit/stage_192_10_mach_ipc_tests.cpp)
+    target_link_libraries(stage_192_10_mach_ipc_tests PRIVATE winios_core)
+    winios_set_warnings(stage_192_10_mach_ipc_tests)
+    add_test(NAME stage_192_10_mach_ipc_tests COMMAND stage_192_10_mach_ipc_tests)
+    set_tests_properties(stage_192_10_mach_ipc_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_192_11_threads_tls_tests tests/unit/stage_192_11_threads_tls_tests.cpp)
+    target_link_libraries(stage_192_11_threads_tls_tests PRIVATE winios_core)
+    winios_set_warnings(stage_192_11_threads_tls_tests)
+    add_test(NAME stage_192_11_threads_tls_tests COMMAND stage_192_11_threads_tls_tests)
+    set_tests_properties(stage_192_11_threads_tls_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_192_12_process_lifecycle_tests tests/unit/stage_192_12_process_lifecycle_tests.cpp)
+    target_link_libraries(stage_192_12_process_lifecycle_tests PRIVATE winios_core)
+    winios_set_warnings(stage_192_12_process_lifecycle_tests)
+    add_test(NAME stage_192_12_process_lifecycle_tests COMMAND stage_192_12_process_lifecycle_tests)
+    set_tests_properties(stage_192_12_process_lifecycle_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_192_13_pac_boundary_tests tests/unit/stage_192_13_pac_boundary_tests.cpp)
+    target_link_libraries(stage_192_13_pac_boundary_tests PRIVATE winios_core)
+    winios_set_warnings(stage_192_13_pac_boundary_tests)
+    add_test(NAME stage_192_13_pac_boundary_tests COMMAND stage_192_13_pac_boundary_tests)
+    set_tests_properties(stage_192_13_pac_boundary_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_192_14_execution_tracing_tests tests/unit/stage_192_14_execution_tracing_tests.cpp)
+    target_link_libraries(stage_192_14_execution_tracing_tests PRIVATE winios_core)
+    winios_set_warnings(stage_192_14_execution_tracing_tests)
+    add_test(NAME stage_192_14_execution_tracing_tests COMMAND stage_192_14_execution_tracing_tests)
+    set_tests_properties(stage_192_14_execution_tracing_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage_192_16_integrated_conformance_tests tests/unit/stage_192_16_integrated_conformance_tests.cpp)
+    target_link_libraries(stage_192_16_integrated_conformance_tests PRIVATE winios_core)
+    winios_set_warnings(stage_192_16_integrated_conformance_tests)
+    add_test(NAME stage_192_16_integrated_conformance_tests COMMAND stage_192_16_integrated_conformance_tests)
+    set_tests_properties(stage_192_16_integrated_conformance_tests PROPERTIES TIMEOUT 60)
+
+    # Campaign 193 Tests
+    add_executable(stage193_1_execution_level_tests tests/unit/stage193_1_execution_level_tests.cpp)
+    target_link_libraries(stage193_1_execution_level_tests PRIVATE winios_core)
+    winios_set_warnings(stage193_1_execution_level_tests)
+    add_test(NAME stage193_1_execution_level_tests COMMAND stage193_1_execution_level_tests)
+    set_tests_properties(stage193_1_execution_level_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage193_2_exception_entry_tests tests/unit/stage193_2_exception_entry_tests.cpp)
+    target_link_libraries(stage193_2_exception_entry_tests PRIVATE winios_core)
+    winios_set_warnings(stage193_2_exception_entry_tests)
+    add_test(NAME stage193_2_exception_entry_tests COMMAND stage193_2_exception_entry_tests)
+    set_tests_properties(stage193_2_exception_entry_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage193_3_syndrome_register_tests tests/unit/stage193_3_syndrome_register_tests.cpp)
+    target_link_libraries(stage193_3_syndrome_register_tests PRIVATE winios_core)
+    winios_set_warnings(stage193_3_syndrome_register_tests)
+    add_test(NAME stage193_3_syndrome_register_tests COMMAND stage193_3_syndrome_register_tests)
+    set_tests_properties(stage193_3_syndrome_register_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage193_4_vector_table_tests tests/unit/stage193_4_vector_table_tests.cpp)
+    target_link_libraries(stage193_4_vector_table_tests PRIVATE winios_core)
+    winios_set_warnings(stage193_4_vector_table_tests)
+    add_test(NAME stage193_4_vector_table_tests COMMAND stage193_4_vector_table_tests)
+    set_tests_properties(stage193_4_vector_table_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage193_5_eret_return_tests tests/unit/stage193_5_eret_return_tests.cpp)
+    target_link_libraries(stage193_5_eret_return_tests PRIVATE winios_core)
+    winios_set_warnings(stage193_5_eret_return_tests)
+    add_test(NAME stage193_5_eret_return_tests COMMAND stage193_5_eret_return_tests)
+    set_tests_properties(stage193_5_eret_return_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage193_6_sysreg_privilege_tests tests/unit/stage193_6_sysreg_privilege_tests.cpp)
+    target_link_libraries(stage193_6_sysreg_privilege_tests PRIVATE winios_core)
+    winios_set_warnings(stage193_6_sysreg_privilege_tests)
+    add_test(NAME stage193_6_sysreg_privilege_tests COMMAND stage193_6_sysreg_privilege_tests)
+    set_tests_properties(stage193_6_sysreg_privilege_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage193_7_mmu_translation_fault_tests tests/unit/stage193_7_mmu_translation_fault_tests.cpp)
+    target_link_libraries(stage193_7_mmu_translation_fault_tests PRIVATE winios_core)
+    winios_set_warnings(stage193_7_mmu_translation_fault_tests)
+    add_test(NAME stage193_7_mmu_translation_fault_tests COMMAND stage193_7_mmu_translation_fault_tests)
+    set_tests_properties(stage193_7_mmu_translation_fault_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage193_8_tlb_invalidation_tests tests/unit/stage193_8_tlb_invalidation_tests.cpp)
+    target_link_libraries(stage193_8_tlb_invalidation_tests PRIVATE winios_core)
+    winios_set_warnings(stage193_8_tlb_invalidation_tests)
+    add_test(NAME stage193_8_tlb_invalidation_tests COMMAND stage193_8_tlb_invalidation_tests)
+    set_tests_properties(stage193_8_tlb_invalidation_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage193_9_asid_isolation_tests tests/unit/stage193_9_asid_isolation_tests.cpp)
+    target_link_libraries(stage193_9_asid_isolation_tests PRIVATE winios_core)
+    winios_set_warnings(stage193_9_asid_isolation_tests)
+    add_test(NAME stage193_9_asid_isolation_tests COMMAND stage193_9_asid_isolation_tests)
+    set_tests_properties(stage193_9_asid_isolation_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage193_10_memory_protection_tests tests/unit/stage193_10_memory_protection_tests.cpp)
+    target_link_libraries(stage193_10_memory_protection_tests PRIVATE winios_core)
+    winios_set_warnings(stage193_10_memory_protection_tests)
+    add_test(NAME stage193_10_memory_protection_tests COMMAND stage193_10_memory_protection_tests)
+    set_tests_properties(stage193_10_memory_protection_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage193_11_stack_management_tests tests/unit/stage193_11_stack_management_tests.cpp)
+    target_link_libraries(stage193_11_stack_management_tests PRIVATE winios_core)
+    winios_set_warnings(stage193_11_stack_management_tests)
+    add_test(NAME stage193_11_stack_management_tests COMMAND stage193_11_stack_management_tests)
+    set_tests_properties(stage193_11_stack_management_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage193_12_gic_delivery_tests tests/unit/stage193_12_gic_delivery_tests.cpp)
+    target_link_libraries(stage193_12_gic_delivery_tests PRIVATE winios_core)
+    winios_set_warnings(stage193_12_gic_delivery_tests)
+    add_test(NAME stage193_12_gic_delivery_tests COMMAND stage193_12_gic_delivery_tests)
+    set_tests_properties(stage193_12_gic_delivery_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage193_13_irq_routing_tests tests/unit/stage193_13_irq_routing_tests.cpp)
+    target_link_libraries(stage193_13_irq_routing_tests PRIVATE winios_core)
+    winios_set_warnings(stage193_13_irq_routing_tests)
+    add_test(NAME stage193_13_irq_routing_tests COMMAND stage193_13_irq_routing_tests)
+    set_tests_properties(stage193_13_irq_routing_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage193_14_virtual_timer_tests tests/unit/stage193_14_virtual_timer_tests.cpp)
+    target_link_libraries(stage193_14_virtual_timer_tests PRIVATE winios_core)
+    winios_set_warnings(stage193_14_virtual_timer_tests)
+    add_test(NAME stage193_14_virtual_timer_tests COMMAND stage193_14_virtual_timer_tests)
+    set_tests_properties(stage193_14_virtual_timer_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage193_15_smp_exception_tests tests/unit/stage193_15_smp_exception_tests.cpp)
+    target_link_libraries(stage193_15_smp_exception_tests PRIVATE winios_core)
+    winios_set_warnings(stage193_15_smp_exception_tests)
+    add_test(NAME stage193_15_smp_exception_tests COMMAND stage193_15_smp_exception_tests)
+    set_tests_properties(stage193_15_smp_exception_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage193_16_synthetic_kernel_tests tests/unit/stage193_16_synthetic_kernel_tests.cpp)
+    target_link_libraries(stage193_16_synthetic_kernel_tests PRIVATE winios_core)
+    winios_set_warnings(stage193_16_synthetic_kernel_tests)
+    add_test(NAME stage193_16_synthetic_kernel_tests COMMAND stage193_16_synthetic_kernel_tests)
+    set_tests_properties(stage193_16_synthetic_kernel_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage193_17_kernel_integration_tests tests/unit/stage193_17_kernel_integration_tests.cpp)
+    target_link_libraries(stage193_17_kernel_integration_tests PRIVATE winios_core)
+    winios_set_warnings(stage193_17_kernel_integration_tests)
+    add_test(NAME stage193_17_kernel_integration_tests COMMAND stage193_17_kernel_integration_tests)
+    set_tests_properties(stage193_17_kernel_integration_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage194_1_kernel_boot_contract_tests tests/unit/stage194_1_kernel_boot_contract_tests.cpp)
+    target_link_libraries(stage194_1_kernel_boot_contract_tests PRIVATE winios_core)
+    winios_set_warnings(stage194_1_kernel_boot_contract_tests)
+    add_test(NAME stage194_1_kernel_boot_contract_tests COMMAND stage194_1_kernel_boot_contract_tests)
+    set_tests_properties(stage194_1_kernel_boot_contract_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage194_2_kernel_memory_layout_tests tests/unit/stage194_2_kernel_memory_layout_tests.cpp)
+    target_link_libraries(stage194_2_kernel_memory_layout_tests PRIVATE winios_core)
+    winios_set_warnings(stage194_2_kernel_memory_layout_tests)
+    add_test(NAME stage194_2_kernel_memory_layout_tests COMMAND stage194_2_kernel_memory_layout_tests)
+    set_tests_properties(stage194_2_kernel_memory_layout_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage194_3_physical_allocator_tests tests/unit/stage194_3_physical_allocator_tests.cpp)
+    target_link_libraries(stage194_3_physical_allocator_tests PRIVATE winios_core)
+    winios_set_warnings(stage194_3_physical_allocator_tests)
+    add_test(NAME stage194_3_physical_allocator_tests COMMAND stage194_3_physical_allocator_tests)
+    set_tests_properties(stage194_3_physical_allocator_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage194_4_virtual_page_table_tests tests/unit/stage194_4_virtual_page_table_tests.cpp)
+    target_link_libraries(stage194_4_virtual_page_table_tests PRIVATE winios_core)
+    winios_set_warnings(stage194_4_virtual_page_table_tests)
+    add_test(NAME stage194_4_virtual_page_table_tests COMMAND stage194_4_virtual_page_table_tests)
+    set_tests_properties(stage194_4_virtual_page_table_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage194_5_demand_paging_tests tests/unit/stage194_5_demand_paging_tests.cpp)
+    target_link_libraries(stage194_5_demand_paging_tests PRIVATE winios_core)
+    winios_set_warnings(stage194_5_demand_paging_tests)
+    add_test(NAME stage194_5_demand_paging_tests COMMAND stage194_5_demand_paging_tests)
+    set_tests_properties(stage194_5_demand_paging_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage194_6_kernel_heap_tests tests/unit/stage194_6_kernel_heap_tests.cpp)
+    target_link_libraries(stage194_6_kernel_heap_tests PRIVATE winios_core)
+    winios_set_warnings(stage194_6_kernel_heap_tests)
+    add_test(NAME stage194_6_kernel_heap_tests COMMAND stage194_6_kernel_heap_tests)
+    set_tests_properties(stage194_6_kernel_heap_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage194_7_thread_lifecycle_tests tests/unit/stage194_7_thread_lifecycle_tests.cpp)
+    target_link_libraries(stage194_7_thread_lifecycle_tests PRIVATE winios_core)
+    winios_set_warnings(stage194_7_thread_lifecycle_tests)
+    add_test(NAME stage194_7_thread_lifecycle_tests COMMAND stage194_7_thread_lifecycle_tests)
+    set_tests_properties(stage194_7_thread_lifecycle_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage194_8_context_switch_tests tests/unit/stage194_8_context_switch_tests.cpp)
+    target_link_libraries(stage194_8_context_switch_tests PRIVATE winios_core)
+    winios_set_warnings(stage194_8_context_switch_tests)
+    add_test(NAME stage194_8_context_switch_tests COMMAND stage194_8_context_switch_tests)
+    set_tests_properties(stage194_8_context_switch_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage194_9_guest_scheduler_tests tests/unit/stage194_9_guest_scheduler_tests.cpp)
+    target_link_libraries(stage194_9_guest_scheduler_tests PRIVATE winios_core)
+    winios_set_warnings(stage194_9_guest_scheduler_tests)
+    add_test(NAME stage194_9_guest_scheduler_tests COMMAND stage194_9_guest_scheduler_tests)
+    set_tests_properties(stage194_9_guest_scheduler_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage194_10_preemption_tests tests/unit/stage194_10_preemption_tests.cpp)
+    target_link_libraries(stage194_10_preemption_tests PRIVATE winios_core)
+    winios_set_warnings(stage194_10_preemption_tests)
+    add_test(NAME stage194_10_preemption_tests COMMAND stage194_10_preemption_tests)
+    set_tests_properties(stage194_10_preemption_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage194_11_smp_scheduler_tests tests/unit/stage194_11_smp_scheduler_tests.cpp)
+    target_link_libraries(stage194_11_smp_scheduler_tests PRIVATE winios_core)
+    winios_set_warnings(stage194_11_smp_scheduler_tests)
+    add_test(NAME stage194_11_smp_scheduler_tests COMMAND stage194_11_smp_scheduler_tests)
+    set_tests_properties(stage194_11_smp_scheduler_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage194_12_sync_primitives_tests tests/unit/stage194_12_sync_primitives_tests.cpp)
+    target_link_libraries(stage194_12_sync_primitives_tests PRIVATE winios_core)
+    winios_set_warnings(stage194_12_sync_primitives_tests)
+    add_test(NAME stage194_12_sync_primitives_tests COMMAND stage194_12_sync_primitives_tests)
+    set_tests_properties(stage194_12_sync_primitives_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage194_13_syscall_dispatch_tests tests/unit/stage194_13_syscall_dispatch_tests.cpp)
+    target_link_libraries(stage194_13_syscall_dispatch_tests PRIVATE winios_core)
+    winios_set_warnings(stage194_13_syscall_dispatch_tests)
+    add_test(NAME stage194_13_syscall_dispatch_tests COMMAND stage194_13_syscall_dispatch_tests)
+    set_tests_properties(stage194_13_syscall_dispatch_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage194_14_kernel_ipc_tests tests/unit/stage194_14_kernel_ipc_tests.cpp)
+    target_link_libraries(stage194_14_kernel_ipc_tests PRIVATE winios_core)
+    winios_set_warnings(stage194_14_kernel_ipc_tests)
+    add_test(NAME stage194_14_kernel_ipc_tests COMMAND stage194_14_kernel_ipc_tests)
+    set_tests_properties(stage194_14_kernel_ipc_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage194_15_handle_management_tests tests/unit/stage194_15_handle_management_tests.cpp)
+    target_link_libraries(stage194_15_handle_management_tests PRIVATE winios_core)
+    winios_set_warnings(stage194_15_handle_management_tests)
+    add_test(NAME stage194_15_handle_management_tests COMMAND stage194_15_handle_management_tests)
+    set_tests_properties(stage194_15_handle_management_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage194_16_device_drivers_tests tests/unit/stage194_16_device_drivers_tests.cpp)
+    target_link_libraries(stage194_16_device_drivers_tests PRIVATE winios_core)
+    winios_set_warnings(stage194_16_device_drivers_tests)
+    add_test(NAME stage194_16_device_drivers_tests COMMAND stage194_16_device_drivers_tests)
+    set_tests_properties(stage194_16_device_drivers_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage194_17_kernel_diagnostics_tests tests/unit/stage194_17_kernel_diagnostics_tests.cpp)
+    target_link_libraries(stage194_17_kernel_diagnostics_tests PRIVATE winios_core)
+    winios_set_warnings(stage194_17_kernel_diagnostics_tests)
+    add_test(NAME stage194_17_kernel_diagnostics_tests COMMAND stage194_17_kernel_diagnostics_tests)
+    set_tests_properties(stage194_17_kernel_diagnostics_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage194_18_workload_corpus_tests tests/unit/stage194_18_workload_corpus_tests.cpp)
+    target_link_libraries(stage194_18_workload_corpus_tests PRIVATE winios_core)
+    winios_set_warnings(stage194_18_workload_corpus_tests)
+    add_test(NAME stage194_18_workload_corpus_tests COMMAND stage194_18_workload_corpus_tests)
+    set_tests_properties(stage194_18_workload_corpus_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage195_3_cooperative_switch_tests tests/unit/stage195_3_cooperative_switch_tests.cpp)
+    target_link_libraries(stage195_3_cooperative_switch_tests PRIVATE winios_core)
+    winios_set_warnings(stage195_3_cooperative_switch_tests)
+    add_test(NAME stage195_3_cooperative_switch_tests COMMAND stage195_3_cooperative_switch_tests)
+    set_tests_properties(stage195_3_cooperative_switch_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage195_4_asynchronous_preemption_tests tests/unit/stage195_4_asynchronous_preemption_tests.cpp)
+    target_link_libraries(stage195_4_asynchronous_preemption_tests PRIVATE winios_core)
+    winios_set_warnings(stage195_4_asynchronous_preemption_tests)
+    add_test(NAME stage195_4_asynchronous_preemption_tests COMMAND stage195_4_asynchronous_preemption_tests)
+    set_tests_properties(stage195_4_asynchronous_preemption_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage195_10_timer_and_sync_stress_tests tests/unit/stage195_10_timer_and_sync_stress_tests.cpp)
+    target_link_libraries(stage195_10_timer_and_sync_stress_tests PRIVATE winios_core)
+    winios_set_warnings(stage195_10_timer_and_sync_stress_tests)
+    add_test(NAME stage195_10_timer_and_sync_stress_tests COMMAND stage195_10_timer_and_sync_stress_tests)
+    set_tests_properties(stage195_10_timer_and_sync_stress_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage195_15_demand_paging_concurrency_tests tests/unit/stage195_15_demand_paging_concurrency_tests.cpp)
+    target_link_libraries(stage195_15_demand_paging_concurrency_tests PRIVATE winios_core)
+    winios_set_warnings(stage195_15_demand_paging_concurrency_tests)
+    add_test(NAME stage195_15_demand_paging_concurrency_tests COMMAND stage195_15_demand_paging_concurrency_tests)
+    set_tests_properties(stage195_15_demand_paging_concurrency_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage195_16_allocator_stress_tests tests/unit/stage195_16_allocator_stress_tests.cpp)
+    target_link_libraries(stage195_16_allocator_stress_tests PRIVATE winios_core)
+    winios_set_warnings(stage195_16_allocator_stress_tests)
+    add_test(NAME stage195_16_allocator_stress_tests COMMAND stage195_16_allocator_stress_tests)
+    set_tests_properties(stage195_16_allocator_stress_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage195_17_long_running_workload_tests tests/unit/stage195_17_long_running_workload_tests.cpp)
+    target_link_libraries(stage195_17_long_running_workload_tests PRIVATE winios_core)
+    winios_set_warnings(stage195_17_long_running_workload_tests)
+    add_test(NAME stage195_17_long_running_workload_tests COMMAND stage195_17_long_running_workload_tests)
+    set_tests_properties(stage195_17_long_running_workload_tests PROPERTIES TIMEOUT 60)
+
+    # Campaign 196: ARM64 Memory Model, Atomic Operations, Kernel Concurrency & SMP Correctness
+    add_executable(stage196_2_exclusive_monitor_tests tests/unit/stage196_2_exclusive_monitor_tests.cpp)
+    target_link_libraries(stage196_2_exclusive_monitor_tests PRIVATE winios_core)
+    winios_set_warnings(stage196_2_exclusive_monitor_tests)
+    add_test(NAME stage196_2_exclusive_monitor_tests COMMAND stage196_2_exclusive_monitor_tests)
+    set_tests_properties(stage196_2_exclusive_monitor_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage196_3_atomic_instructions_tests tests/unit/stage196_3_atomic_instructions_tests.cpp)
+    target_link_libraries(stage196_3_atomic_instructions_tests PRIVATE winios_core)
+    winios_set_warnings(stage196_3_atomic_instructions_tests)
+    add_test(NAME stage196_3_atomic_instructions_tests COMMAND stage196_3_atomic_instructions_tests)
+    set_tests_properties(stage196_3_atomic_instructions_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage196_4_smp_atomics_tests tests/unit/stage196_4_smp_atomics_tests.cpp)
+    target_link_libraries(stage196_4_smp_atomics_tests PRIVATE winios_core)
+    winios_set_warnings(stage196_4_smp_atomics_tests)
+    add_test(NAME stage196_4_smp_atomics_tests COMMAND stage196_4_smp_atomics_tests)
+    set_tests_properties(stage196_4_smp_atomics_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage196_5_barrier_tests tests/unit/stage196_5_barrier_tests.cpp)
+    target_link_libraries(stage196_5_barrier_tests PRIVATE winios_core)
+    winios_set_warnings(stage196_5_barrier_tests)
+    add_test(NAME stage196_5_barrier_tests COMMAND stage196_5_barrier_tests)
+    set_tests_properties(stage196_5_barrier_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage196_6_acquire_release_tests tests/unit/stage196_6_acquire_release_tests.cpp)
+    target_link_libraries(stage196_6_acquire_release_tests PRIVATE winios_core)
+    winios_set_warnings(stage196_6_acquire_release_tests)
+    add_test(NAME stage196_6_acquire_release_tests COMMAND stage196_6_acquire_release_tests)
+    set_tests_properties(stage196_6_acquire_release_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage196_7_spinlock_stress_tests tests/unit/stage196_7_spinlock_stress_tests.cpp)
+    target_link_libraries(stage196_7_spinlock_stress_tests PRIVATE winios_core)
+    winios_set_warnings(stage196_7_spinlock_stress_tests)
+    add_test(NAME stage196_7_spinlock_stress_tests COMMAND stage196_7_spinlock_stress_tests)
+    set_tests_properties(stage196_7_spinlock_stress_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage196_9_scheduler_integrity_tests tests/unit/stage196_9_scheduler_integrity_tests.cpp)
+    target_link_libraries(stage196_9_scheduler_integrity_tests PRIVATE winios_core)
+    winios_set_warnings(stage196_9_scheduler_integrity_tests)
+    add_test(NAME stage196_9_scheduler_integrity_tests COMMAND stage196_9_scheduler_integrity_tests)
+    set_tests_properties(stage196_9_scheduler_integrity_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage196_11_tlb_and_context_tests tests/unit/stage196_11_tlb_and_context_tests.cpp)
+    target_link_libraries(stage196_11_tlb_and_context_tests PRIVATE winios_core)
+    winios_set_warnings(stage196_11_tlb_and_context_tests)
+    add_test(NAME stage196_11_tlb_and_context_tests COMMAND stage196_11_tlb_and_context_tests)
+    set_tests_properties(stage196_11_tlb_and_context_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage196_13_smp_stress_tests tests/unit/stage196_13_smp_stress_tests.cpp)
+    target_link_libraries(stage196_13_smp_stress_tests PRIVATE winios_core)
+    winios_set_warnings(stage196_13_smp_stress_tests)
+    add_test(NAME stage196_13_smp_stress_tests COMMAND stage196_13_smp_stress_tests)
+    set_tests_properties(stage196_13_smp_stress_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage196_14_allocator_concurrency_tests tests/unit/stage196_14_allocator_concurrency_tests.cpp)
+    target_link_libraries(stage196_14_allocator_concurrency_tests PRIVATE winios_core)
+    winios_set_warnings(stage196_14_allocator_concurrency_tests)
+    add_test(NAME stage196_14_allocator_concurrency_tests COMMAND stage196_14_allocator_concurrency_tests)
+    set_tests_properties(stage196_14_allocator_concurrency_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage196_15_ipc_lifetime_tests tests/unit/stage196_15_ipc_lifetime_tests.cpp)
+    target_link_libraries(stage196_15_ipc_lifetime_tests PRIVATE winios_core)
+    winios_set_warnings(stage196_15_ipc_lifetime_tests)
+    add_test(NAME stage196_15_ipc_lifetime_tests COMMAND stage196_15_ipc_lifetime_tests)
+    set_tests_properties(stage196_15_ipc_lifetime_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage196_16_deterministic_replay_tests tests/unit/stage196_16_deterministic_replay_tests.cpp)
+    target_link_libraries(stage196_16_deterministic_replay_tests PRIVATE winios_core)
+    winios_set_warnings(stage196_16_deterministic_replay_tests)
+    add_test(NAME stage196_16_deterministic_replay_tests COMMAND stage196_16_deterministic_replay_tests)
+    set_tests_properties(stage196_16_deterministic_replay_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage196_18_integrated_concurrency_tests tests/unit/stage196_18_integrated_concurrency_tests.cpp)
+    target_link_libraries(stage196_18_integrated_concurrency_tests PRIVATE winios_core)
+    winios_set_warnings(stage196_18_integrated_concurrency_tests)
+    add_test(NAME stage196_18_integrated_concurrency_tests COMMAND stage196_18_integrated_concurrency_tests)
+    set_tests_properties(stage196_18_integrated_concurrency_tests PROPERTIES TIMEOUT 60)
+
+    # Campaign 197: ARM64 Memory Model Fidelity, Atomic Instruction Correctness, Weak-Memory Simulation & SMP Conformance
+    add_executable(stage197_2_guest_memory_order_tests tests/unit/stage197_2_guest_memory_order_tests.cpp)
+    target_link_libraries(stage197_2_guest_memory_order_tests PRIVATE winios_core)
+    winios_set_warnings(stage197_2_guest_memory_order_tests)
+    add_test(NAME stage197_2_guest_memory_order_tests COMMAND stage197_2_guest_memory_order_tests)
+    set_tests_properties(stage197_2_guest_memory_order_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage197_3_barrier_semantics_tests tests/unit/stage197_3_barrier_semantics_tests.cpp)
+    target_link_libraries(stage197_3_barrier_semantics_tests PRIVATE winios_core)
+    winios_set_warnings(stage197_3_barrier_semantics_tests)
+    add_test(NAME stage197_3_barrier_semantics_tests COMMAND stage197_3_barrier_semantics_tests)
+    set_tests_properties(stage197_3_barrier_semantics_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage197_6_exclusive_monitor_tests tests/unit/stage197_6_exclusive_monitor_tests.cpp)
+    target_link_libraries(stage197_6_exclusive_monitor_tests PRIVATE winios_core)
+    winios_set_warnings(stage197_6_exclusive_monitor_tests)
+    add_test(NAME stage197_6_exclusive_monitor_tests COMMAND stage197_6_exclusive_monitor_tests)
+    set_tests_properties(stage197_6_exclusive_monitor_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage197_7_lse_matrix_tests tests/unit/stage197_7_lse_matrix_tests.cpp)
+    target_link_libraries(stage197_7_lse_matrix_tests PRIVATE winios_core)
+    winios_set_warnings(stage197_7_lse_matrix_tests)
+    add_test(NAME stage197_7_lse_matrix_tests COMMAND stage197_7_lse_matrix_tests)
+    set_tests_properties(stage197_7_lse_matrix_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage197_8_atomic_fault_tests tests/unit/stage197_8_atomic_fault_tests.cpp)
+    target_link_libraries(stage197_8_atomic_fault_tests PRIVATE winios_core)
+    winios_set_warnings(stage197_8_atomic_fault_tests)
+    add_test(NAME stage197_8_atomic_fault_tests COMMAND stage197_8_atomic_fault_tests)
+    set_tests_properties(stage197_8_atomic_fault_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage197_10_litmus_tests tests/unit/stage197_10_litmus_tests.cpp)
+    target_link_libraries(stage197_10_litmus_tests PRIVATE winios_core)
+    winios_set_warnings(stage197_10_litmus_tests)
+    add_test(NAME stage197_10_litmus_tests COMMAND stage197_10_litmus_tests)
+    set_tests_properties(stage197_10_litmus_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage197_12_host_synchronization_isolation_tests tests/unit/stage197_12_host_synchronization_isolation_tests.cpp)
+    target_link_libraries(stage197_12_host_synchronization_isolation_tests PRIVATE winios_core)
+    winios_set_warnings(stage197_12_host_synchronization_isolation_tests)
+    add_test(NAME stage197_12_host_synchronization_isolation_tests COMMAND stage197_12_host_synchronization_isolation_tests)
+    set_tests_properties(stage197_12_host_synchronization_isolation_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage197_13_deterministic_replay_tests tests/unit/stage197_13_deterministic_replay_tests.cpp)
+    target_link_libraries(stage197_13_deterministic_replay_tests PRIVATE winios_core)
+    winios_set_warnings(stage197_13_deterministic_replay_tests)
+    add_test(NAME stage197_13_deterministic_replay_tests COMMAND stage197_13_deterministic_replay_tests)
+    set_tests_properties(stage197_13_deterministic_replay_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage197_14_tlbi_page_reuse_tests tests/unit/stage197_14_tlbi_page_reuse_tests.cpp)
+    target_link_libraries(stage197_14_tlbi_page_reuse_tests PRIVATE winios_core)
+    winios_set_warnings(stage197_14_tlbi_page_reuse_tests)
+    add_test(NAME stage197_14_tlbi_page_reuse_tests COMMAND stage197_14_tlbi_page_reuse_tests)
+    set_tests_properties(stage197_14_tlbi_page_reuse_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage197_15_interrupt_atomic_tests tests/unit/stage197_15_interrupt_atomic_tests.cpp)
+    target_link_libraries(stage197_15_interrupt_atomic_tests PRIVATE winios_core)
+    winios_set_warnings(stage197_15_interrupt_atomic_tests)
+    add_test(NAME stage197_15_interrupt_atomic_tests COMMAND stage197_15_interrupt_atomic_tests)
+    set_tests_properties(stage197_15_interrupt_atomic_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage197_16_workload_corpus_tests tests/unit/stage197_16_workload_corpus_tests.cpp)
+    target_link_libraries(stage197_16_workload_corpus_tests PRIVATE winios_core)
+    winios_set_warnings(stage197_16_workload_corpus_tests)
+    add_test(NAME stage197_16_workload_corpus_tests COMMAND stage197_16_workload_corpus_tests)
+    set_tests_properties(stage197_16_workload_corpus_tests PROPERTIES TIMEOUT 60)
+
+    add_executable(stage197_18_integrated_smp_conformance_tests tests/unit/stage197_18_integrated_smp_conformance_tests.cpp)
+    target_link_libraries(stage197_18_integrated_smp_conformance_tests PRIVATE winios_core)
+    winios_set_warnings(stage197_18_integrated_smp_conformance_tests)
+    add_test(NAME stage197_18_integrated_smp_conformance_tests COMMAND stage197_18_integrated_smp_conformance_tests)
+    set_tests_properties(stage197_18_integrated_smp_conformance_tests PROPERTIES TIMEOUT 60)
+
     add_executable(stage53_manifest_tests tests/unit/stage53_manifest_tests.cpp)
     target_link_libraries(stage53_manifest_tests PRIVATE winios_core)
     winios_set_warnings(stage53_manifest_tests)
@@ -1965,9 +2720,10 @@ if(BUILD_TESTING)
                          snapshot_tests sndl_tests replay_tests replay_hardening_tests
                          replay_scalability_tests smp_foundation_tests smp_snapshot_tests smp_sndl_v2_tests sndl_v2_hardening_tests
                          smp_replay_tests smp_four_core_replay_tests smp_topology_scalability_tests smp_eight_core_architecture_tests smp_eight_core_replay_tests smp_eight_core_replay_hardening_tests
-                         smp_long_duration_replay_tests smp_cross_topology_tests smp_independent_state_validation_tests smp_event_corruption_stress_tests smp_large_snapshot_stress_tests smp_scheduler_fairness_tests smp_interrupt_timer_stress_tests smp_replay_performance_profile
+                         smp_cross_topology_tests smp_independent_state_validation_tests smp_event_corruption_stress_tests smp_large_snapshot_stress_tests smp_scheduler_fairness_tests smp_interrupt_timer_stress_tests smp_replay_performance_profile
                          virtual_device_bus_tests virtual_dma_descriptor_tests virtual_dma_memory_integrity_tests virtual_dma_snapshot_tests virtual_dma_smp_tests dma_payload_store_tests dma_recording_replay_tests dma_smp_determinism_tests dma_adversarial_tests dma_crash_recovery_tests dma_replay_checkpoint_tests dma_snapshot_continuation_tests dma_long_duration_stress_tests differential_validation_tests independent_recording_recovery_tests smp_endurance_certification_tests
                          PROPERTIES TIMEOUT 180)
+    set_tests_properties(smp_long_duration_replay_tests PROPERTIES TIMEOUT 400)
     set_tests_properties(threading_tests PROPERTIES TIMEOUT 120)
     set_tests_properties(inferno_launcher_tests PROPERTIES TIMEOUT 120)
 endif()
@@ -2029,3 +2785,6568 @@ add_test(NAME DebugSnapshotReplayTests COMMAND stage39_debug_tests --suite 10)
 add_test(NAME DebugReferenceDifferentialTests COMMAND stage39_debug_tests --suite 11)
 add_test(NAME Stage39DebugFuzzTests COMMAND stage39_debug_tests --suite 12)
 add_test(NAME Stage39DebugEnduranceTests COMMAND stage39_debug_tests --suite 13)
+
+# Campaign 198 Stage 1 Tests
+add_executable(stage198_1_unified_memory_tests tests/unit/stage198_1_unified_memory_tests.cpp)
+target_link_libraries(stage198_1_unified_memory_tests PRIVATE winios_core)
+winios_set_warnings(stage198_1_unified_memory_tests)
+add_test(NAME stage198_1_unified_memory_tests COMMAND stage198_1_unified_memory_tests)
+
+# Campaign 198 Stage 2 Tests
+add_executable(stage198_2_memory_attribute_tests tests/unit/stage198_2_memory_attribute_tests.cpp)
+target_link_libraries(stage198_2_memory_attribute_tests PRIVATE winios_core)
+winios_set_warnings(stage198_2_memory_attribute_tests)
+add_test(NAME stage198_2_memory_attribute_tests COMMAND stage198_2_memory_attribute_tests)
+
+# Campaign 198 Stage 3 Tests
+add_executable(stage198_3_cross_core_translation_tests tests/unit/stage198_3_cross_core_translation_tests.cpp)
+target_link_libraries(stage198_3_cross_core_translation_tests PRIVATE winios_core)
+winios_set_warnings(stage198_3_cross_core_translation_tests)
+add_test(NAME stage198_3_cross_core_translation_tests COMMAND stage198_3_cross_core_translation_tests)
+
+# Campaign 198 Stage 5 Tests
+add_executable(stage198_5_data_cache_tests tests/unit/stage198_5_data_cache_tests.cpp)
+target_link_libraries(stage198_5_data_cache_tests PRIVATE winios_core)
+winios_set_warnings(stage198_5_data_cache_tests)
+add_test(NAME stage198_5_data_cache_tests COMMAND stage198_5_data_cache_tests)
+
+# Campaign 198 Stage 6 Tests
+add_executable(stage198_6_icache_sync_tests tests/unit/stage198_6_icache_sync_tests.cpp)
+target_link_libraries(stage198_6_icache_sync_tests PRIVATE winios_core)
+winios_set_warnings(stage198_6_icache_sync_tests)
+add_test(NAME stage198_6_icache_sync_tests COMMAND stage198_6_icache_sync_tests)
+
+# Campaign 198 Stage 7 Tests
+add_executable(stage198_7_coherency_protocol_tests tests/unit/stage198_7_coherency_protocol_tests.cpp)
+target_link_libraries(stage198_7_coherency_protocol_tests PRIVATE winios_core)
+winios_set_warnings(stage198_7_coherency_protocol_tests)
+add_test(NAME stage198_7_coherency_protocol_tests COMMAND stage198_7_coherency_protocol_tests)
+
+# Campaign 198 Stage 8 Tests
+add_executable(stage198_8_dma_memory_tests tests/unit/stage198_8_dma_memory_tests.cpp)
+target_link_libraries(stage198_8_dma_memory_tests PRIVATE winios_core)
+winios_set_warnings(stage198_8_dma_memory_tests)
+add_test(NAME stage198_8_dma_memory_tests COMMAND stage198_8_dma_memory_tests)
+
+# Campaign 198 Stage 9 Tests
+add_executable(stage198_9_dma_visibility_tests tests/unit/stage198_9_dma_visibility_tests.cpp)
+target_link_libraries(stage198_9_dma_visibility_tests PRIVATE winios_core)
+winios_set_warnings(stage198_9_dma_visibility_tests)
+add_test(NAME stage198_9_dma_visibility_tests COMMAND stage198_9_dma_visibility_tests)
+
+# Campaign 198 Stage 10 Tests
+add_executable(stage198_10_dma_concurrency_tests tests/unit/stage198_10_dma_concurrency_tests.cpp)
+target_link_libraries(stage198_10_dma_concurrency_tests PRIVATE winios_core)
+winios_set_warnings(stage198_10_dma_concurrency_tests)
+add_test(NAME stage198_10_dma_concurrency_tests COMMAND stage198_10_dma_concurrency_tests)
+
+# Campaign 198 Stage 11 Tests
+add_executable(stage198_11_eight_core_memory_tests tests/unit/stage198_11_eight_core_memory_tests.cpp)
+target_link_libraries(stage198_11_eight_core_memory_tests PRIVATE winios_core)
+winios_set_warnings(stage198_11_eight_core_memory_tests)
+add_test(NAME stage198_11_eight_core_memory_tests COMMAND stage198_11_eight_core_memory_tests)
+
+# Campaign 198 Stage 12 Tests
+add_executable(stage198_12_atomic_integration_tests tests/unit/stage198_12_atomic_integration_tests.cpp)
+target_link_libraries(stage198_12_atomic_integration_tests PRIVATE winios_core)
+winios_set_warnings(stage198_12_atomic_integration_tests)
+add_test(NAME stage198_12_atomic_integration_tests COMMAND stage198_12_atomic_integration_tests)
+
+# Campaign 198 Stage 13 Tests
+add_executable(stage198_13_advanced_smp_litmus_tests tests/unit/stage198_13_advanced_smp_litmus_tests.cpp)
+target_link_libraries(stage198_13_advanced_smp_litmus_tests PRIVATE winios_core)
+winios_set_warnings(stage198_13_advanced_smp_litmus_tests)
+add_test(NAME stage198_13_advanced_smp_litmus_tests COMMAND stage198_13_advanced_smp_litmus_tests)
+
+# Campaign 198 Stage 14 Tests
+add_executable(stage198_14_snapshot_memory_tests tests/unit/stage198_14_snapshot_memory_tests.cpp)
+target_link_libraries(stage198_14_snapshot_memory_tests PRIVATE winios_core)
+winios_set_warnings(stage198_14_snapshot_memory_tests)
+add_test(NAME stage198_14_snapshot_memory_tests COMMAND stage198_14_snapshot_memory_tests)
+
+# Campaign 198 Stage 15 Tests
+add_executable(stage198_15_deterministic_replay_tests tests/unit/stage198_15_deterministic_replay_tests.cpp)
+target_link_libraries(stage198_15_deterministic_replay_tests PRIVATE winios_core)
+winios_set_warnings(stage198_15_deterministic_replay_tests)
+add_test(NAME stage198_15_deterministic_replay_tests COMMAND stage198_15_deterministic_replay_tests)
+
+# Campaign 198 Stage 16 Tests
+add_executable(stage198_16_crash_recovery_tests tests/unit/stage198_16_crash_recovery_tests.cpp)
+target_link_libraries(stage198_16_crash_recovery_tests PRIVATE winios_core)
+winios_set_warnings(stage198_16_crash_recovery_tests)
+add_test(NAME stage198_16_crash_recovery_tests COMMAND stage198_16_crash_recovery_tests)
+
+# Campaign 198 Stage 17 Tests
+add_executable(stage198_17_guest_workload_tests tests/unit/stage198_17_guest_workload_tests.cpp)
+target_link_libraries(stage198_17_guest_workload_tests PRIVATE winios_core)
+winios_set_warnings(stage198_17_guest_workload_tests)
+add_test(NAME stage198_17_guest_workload_tests COMMAND stage198_17_guest_workload_tests)
+
+# Campaign 198 Stage 18 Tests
+add_executable(stage198_18_differential_validation_tests tests/unit/stage198_18_differential_validation_tests.cpp)
+target_link_libraries(stage198_18_differential_validation_tests PRIVATE winios_core)
+winios_set_warnings(stage198_18_differential_validation_tests)
+add_test(NAME stage198_18_differential_validation_tests COMMAND stage198_18_differential_validation_tests)
+
+# Campaign 199: Advanced ARM64e Virtual Platform, Stage-2 Translation, IOMMU, DMA Isolation, Pointer Authentication & Device Architecture
+add_executable(stage199_1_stage2_translation_tests tests/unit/stage199_1_stage2_translation_tests.cpp)
+target_link_libraries(stage199_1_stage2_translation_tests PRIVATE winios_core)
+winios_set_warnings(stage199_1_stage2_translation_tests)
+add_test(NAME stage199_1_stage2_translation_tests COMMAND stage199_1_stage2_translation_tests)
+
+add_executable(stage199_2_combined_translation_tests tests/unit/stage199_2_combined_translation_tests.cpp)
+target_link_libraries(stage199_2_combined_translation_tests PRIVATE winios_core)
+winios_set_warnings(stage199_2_combined_translation_tests)
+add_test(NAME stage199_2_combined_translation_tests COMMAND stage199_2_combined_translation_tests)
+
+add_executable(stage199_3_stage2_tlb_invalidation_tests tests/unit/stage199_3_stage2_tlb_invalidation_tests.cpp)
+target_link_libraries(stage199_3_stage2_tlb_invalidation_tests PRIVATE winios_core)
+winios_set_warnings(stage199_3_stage2_tlb_invalidation_tests)
+add_test(NAME stage199_3_stage2_tlb_invalidation_tests COMMAND stage199_3_stage2_tlb_invalidation_tests)
+
+add_executable(stage199_4_iommu_architecture_tests tests/unit/stage199_4_iommu_architecture_tests.cpp)
+target_link_libraries(stage199_4_iommu_architecture_tests PRIVATE winios_core)
+winios_set_warnings(stage199_4_iommu_architecture_tests)
+add_test(NAME stage199_4_iommu_architecture_tests COMMAND stage199_4_iommu_architecture_tests)
+
+add_executable(stage199_5_dma_translation_tests tests/unit/stage199_5_dma_translation_tests.cpp)
+target_link_libraries(stage199_5_dma_translation_tests PRIVATE winios_core)
+winios_set_warnings(stage199_5_dma_translation_tests)
+add_test(NAME stage199_5_dma_translation_tests COMMAND stage199_5_dma_translation_tests)
+
+add_executable(stage199_6_device_isolation_tests tests/unit/stage199_6_device_isolation_tests.cpp)
+target_link_libraries(stage199_6_device_isolation_tests PRIVATE winios_core)
+winios_set_warnings(stage199_6_device_isolation_tests)
+add_test(NAME stage199_6_device_isolation_tests COMMAND stage199_6_device_isolation_tests)
+
+add_executable(stage199_7_iommu_smp_integration_tests tests/unit/stage199_7_iommu_smp_integration_tests.cpp)
+target_link_libraries(stage199_7_iommu_smp_integration_tests PRIVATE winios_core)
+winios_set_warnings(stage199_7_iommu_smp_integration_tests)
+add_test(NAME stage199_7_iommu_smp_integration_tests COMMAND stage199_7_iommu_smp_integration_tests)
+
+add_executable(stage199_9_pac_key_register_tests tests/unit/stage199_9_pac_key_register_tests.cpp)
+target_link_libraries(stage199_9_pac_key_register_tests PRIVATE winios_core)
+winios_set_warnings(stage199_9_pac_key_register_tests)
+add_test(NAME stage199_9_pac_key_register_tests COMMAND stage199_9_pac_key_register_tests)
+
+add_executable(stage199_10_pac_instruction_tests tests/unit/stage199_10_pac_instruction_tests.cpp)
+target_link_libraries(stage199_10_pac_instruction_tests PRIVATE winios_core)
+winios_set_warnings(stage199_10_pac_instruction_tests)
+add_test(NAME stage199_10_pac_instruction_tests COMMAND stage199_10_pac_instruction_tests)
+
+add_executable(stage199_11_pac_fault_tests tests/unit/stage199_11_pac_fault_tests.cpp)
+target_link_libraries(stage199_11_pac_fault_tests PRIVATE winios_core)
+winios_set_warnings(stage199_11_pac_fault_tests)
+add_test(NAME stage199_11_pac_fault_tests COMMAND stage199_11_pac_fault_tests)
+
+add_executable(stage199_12_exception_level_tests tests/unit/stage199_12_exception_level_tests.cpp)
+target_link_libraries(stage199_12_exception_level_tests PRIVATE winios_core)
+winios_set_warnings(stage199_12_exception_level_tests)
+add_test(NAME stage199_12_exception_level_tests COMMAND stage199_12_exception_level_tests)
+
+add_executable(stage199_13_virtual_gic_tests tests/unit/stage199_13_virtual_gic_tests.cpp)
+target_link_libraries(stage199_13_virtual_gic_tests PRIVATE winios_core)
+winios_set_warnings(stage199_13_virtual_gic_tests)
+add_test(NAME stage199_13_virtual_gic_tests COMMAND stage199_13_virtual_gic_tests)
+
+add_executable(stage199_14_multicore_interrupt_tests tests/unit/stage199_14_multicore_interrupt_tests.cpp)
+target_link_libraries(stage199_14_multicore_interrupt_tests PRIVATE winios_core)
+winios_set_warnings(stage199_14_multicore_interrupt_tests)
+add_test(NAME stage199_14_multicore_interrupt_tests COMMAND stage199_14_multicore_interrupt_tests)
+
+add_executable(stage199_15_devicetree_tests tests/unit/stage199_15_devicetree_tests.cpp)
+target_link_libraries(stage199_15_devicetree_tests PRIVATE winios_core)
+winios_set_warnings(stage199_15_devicetree_tests)
+add_test(NAME stage199_15_devicetree_tests COMMAND stage199_15_devicetree_tests)
+
+add_executable(stage199_16_platform_boot_handoff_tests tests/unit/stage199_16_platform_boot_handoff_tests.cpp)
+target_link_libraries(stage199_16_platform_boot_handoff_tests PRIVATE winios_core)
+winios_set_warnings(stage199_16_platform_boot_handoff_tests)
+add_test(NAME stage199_16_platform_boot_handoff_tests COMMAND stage199_16_platform_boot_handoff_tests)
+
+add_executable(stage199_17_snapshot_iommu_pac_tests tests/unit/stage199_17_snapshot_iommu_pac_tests.cpp)
+target_link_libraries(stage199_17_snapshot_iommu_pac_tests PRIVATE winios_core)
+winios_set_warnings(stage199_17_snapshot_iommu_pac_tests)
+add_test(NAME stage199_17_snapshot_iommu_pac_tests COMMAND stage199_17_snapshot_iommu_pac_tests)
+
+add_executable(stage199_18_guest_workload_tests tests/unit/stage199_18_guest_workload_tests.cpp)
+target_link_libraries(stage199_18_guest_workload_tests PRIVATE winios_core)
+winios_set_warnings(stage199_18_guest_workload_tests)
+add_test(NAME stage199_18_guest_workload_tests COMMAND stage199_18_guest_workload_tests)
+
+# ==============================================================================
+# Campaign 200: Advanced ARM64e Integration, Architectural Conformance, Security Validation & Genuine Guest Execution
+# ==============================================================================
+add_executable(stage200_3_stage1_translation_tests tests/unit/stage200_3_stage1_translation_tests.cpp)
+target_link_libraries(stage200_3_stage1_translation_tests PRIVATE winios_core)
+winios_set_warnings(stage200_3_stage1_translation_tests)
+add_test(NAME stage200_3_stage1_translation_tests COMMAND stage200_3_stage1_translation_tests)
+
+add_executable(stage200_4_stage2_translation_tests tests/unit/stage200_4_stage2_translation_tests.cpp)
+target_link_libraries(stage200_4_stage2_translation_tests PRIVATE winios_core)
+winios_set_warnings(stage200_4_stage2_translation_tests)
+add_test(NAME stage200_4_stage2_translation_tests COMMAND stage200_4_stage2_translation_tests)
+
+add_executable(stage200_5_combined_fault_propagation_tests tests/unit/stage200_5_combined_fault_propagation_tests.cpp)
+target_link_libraries(stage200_5_combined_fault_propagation_tests PRIVATE winios_core)
+winios_set_warnings(stage200_5_combined_fault_propagation_tests)
+add_test(NAME stage200_5_combined_fault_propagation_tests COMMAND stage200_5_combined_fault_propagation_tests)
+
+add_executable(stage200_6_tlb_concurrency_tests tests/unit/stage200_6_tlb_concurrency_tests.cpp)
+target_link_libraries(stage200_6_tlb_concurrency_tests PRIVATE winios_core)
+winios_set_warnings(stage200_6_tlb_concurrency_tests)
+add_test(NAME stage200_6_tlb_concurrency_tests COMMAND stage200_6_tlb_concurrency_tests)
+
+add_executable(stage200_7_memory_cache_integration_tests tests/unit/stage200_7_memory_cache_integration_tests.cpp)
+target_link_libraries(stage200_7_memory_cache_integration_tests PRIVATE winios_core)
+winios_set_warnings(stage200_7_memory_cache_integration_tests)
+add_test(NAME stage200_7_memory_cache_integration_tests COMMAND stage200_7_memory_cache_integration_tests)
+
+add_executable(stage200_8_iommu_lifecycle_tests tests/unit/stage200_8_iommu_lifecycle_tests.cpp)
+target_link_libraries(stage200_8_iommu_lifecycle_tests PRIVATE winios_core)
+winios_set_warnings(stage200_8_iommu_lifecycle_tests)
+add_test(NAME stage200_8_iommu_lifecycle_tests COMMAND stage200_8_iommu_lifecycle_tests)
+
+add_executable(stage200_9_iova_fault_tests tests/unit/stage200_9_iova_fault_tests.cpp)
+target_link_libraries(stage200_9_iova_fault_tests PRIVATE winios_core)
+winios_set_warnings(stage200_9_iova_fault_tests)
+add_test(NAME stage200_9_iova_fault_tests COMMAND stage200_9_iova_fault_tests)
+
+add_executable(stage200_10_dma_coherency_tests tests/unit/stage200_10_dma_coherency_tests.cpp)
+target_link_libraries(stage200_10_dma_coherency_tests PRIVATE winios_core)
+winios_set_warnings(stage200_10_dma_coherency_tests)
+add_test(NAME stage200_10_dma_coherency_tests COMMAND stage200_10_dma_coherency_tests)
+
+add_executable(stage200_11_dma_interrupt_tests tests/unit/stage200_11_dma_interrupt_tests.cpp)
+target_link_libraries(stage200_11_dma_interrupt_tests PRIVATE winios_core)
+winios_set_warnings(stage200_11_dma_interrupt_tests)
+add_test(NAME stage200_11_dma_interrupt_tests COMMAND stage200_11_dma_interrupt_tests)
+
+add_executable(stage200_12_pac_conformance_tests tests/unit/stage200_12_pac_conformance_tests.cpp)
+target_link_libraries(stage200_12_pac_conformance_tests PRIVATE winios_core)
+winios_set_warnings(stage200_12_pac_conformance_tests)
+add_test(NAME stage200_12_pac_conformance_tests COMMAND stage200_12_pac_conformance_tests)
+
+add_executable(stage200_13_pac_isolation_tests tests/unit/stage200_13_pac_isolation_tests.cpp)
+target_link_libraries(stage200_13_pac_isolation_tests PRIVATE winios_core)
+winios_set_warnings(stage200_13_pac_isolation_tests)
+add_test(NAME stage200_13_pac_isolation_tests COMMAND stage200_13_pac_isolation_tests)
+
+add_executable(stage200_14_pac_exception_tests tests/unit/stage200_14_pac_exception_tests.cpp)
+target_link_libraries(stage200_14_pac_exception_tests PRIVATE winios_core)
+winios_set_warnings(stage200_14_pac_exception_tests)
+add_test(NAME stage200_14_pac_exception_tests COMMAND stage200_14_pac_exception_tests)
+
+add_executable(stage200_15_exception_level_tests tests/unit/stage200_15_exception_level_tests.cpp)
+target_link_libraries(stage200_15_exception_level_tests PRIVATE winios_core)
+winios_set_warnings(stage200_15_exception_level_tests)
+add_test(NAME stage200_15_exception_level_tests COMMAND stage200_15_exception_level_tests)
+
+add_executable(stage200_16_gicv3_conformance_tests tests/unit/stage200_16_gicv3_conformance_tests.cpp)
+target_link_libraries(stage200_16_gicv3_conformance_tests PRIVATE winios_core)
+winios_set_warnings(stage200_16_gicv3_conformance_tests)
+add_test(NAME stage200_16_gicv3_conformance_tests COMMAND stage200_16_gicv3_conformance_tests)
+
+add_executable(stage200_17_multicore_interrupt_race_tests tests/unit/stage200_17_multicore_interrupt_race_tests.cpp)
+target_link_libraries(stage200_17_multicore_interrupt_race_tests PRIVATE winios_core)
+winios_set_warnings(stage200_17_multicore_interrupt_race_tests)
+add_test(NAME stage200_17_multicore_interrupt_race_tests COMMAND stage200_17_multicore_interrupt_race_tests)
+
+add_executable(stage200_18_devicetree_consistency_tests tests/unit/stage200_18_devicetree_consistency_tests.cpp)
+target_link_libraries(stage200_18_devicetree_consistency_tests PRIVATE winios_core)
+winios_set_warnings(stage200_18_devicetree_consistency_tests)
+add_test(NAME stage200_18_devicetree_consistency_tests COMMAND stage200_18_devicetree_consistency_tests)
+
+add_executable(stage200_19_boot_handoff_tests tests/unit/stage200_19_boot_handoff_tests.cpp)
+target_link_libraries(stage200_19_boot_handoff_tests PRIVATE winios_core)
+winios_set_warnings(stage200_19_boot_handoff_tests)
+add_test(NAME stage200_19_boot_handoff_tests COMMAND stage200_19_boot_handoff_tests)
+
+add_executable(stage200_20_complete_snapshot_tests tests/unit/stage200_20_complete_snapshot_tests.cpp)
+target_link_libraries(stage200_20_complete_snapshot_tests PRIVATE winios_core)
+winios_set_warnings(stage200_20_complete_snapshot_tests)
+add_test(NAME stage200_20_complete_snapshot_tests COMMAND stage200_20_complete_snapshot_tests)
+
+add_executable(stage200_21_snapshot_recovery_tests tests/unit/stage200_21_snapshot_recovery_tests.cpp)
+target_link_libraries(stage200_21_snapshot_recovery_tests PRIVATE winios_core)
+winios_set_warnings(stage200_21_snapshot_recovery_tests)
+add_test(NAME stage200_21_snapshot_recovery_tests COMMAND stage200_21_snapshot_recovery_tests)
+
+add_executable(stage200_22_deterministic_replay_tests tests/unit/stage200_22_deterministic_replay_tests.cpp)
+target_link_libraries(stage200_22_deterministic_replay_tests PRIVATE winios_core)
+winios_set_warnings(stage200_22_deterministic_replay_tests)
+add_test(NAME stage200_22_deterministic_replay_tests COMMAND stage200_22_deterministic_replay_tests)
+
+add_executable(stage200_23_guest_workload_tests tests/unit/stage200_23_guest_workload_tests.cpp)
+target_link_libraries(stage200_23_guest_workload_tests PRIVATE winios_core)
+winios_set_warnings(stage200_23_guest_workload_tests)
+add_test(NAME stage200_23_guest_workload_tests COMMAND stage200_23_guest_workload_tests)
+
+# ==============================================================================
+# WinIOS Campaign 201 Independent Verification & Architecture Truth Test Suites
+# ==============================================================================
+add_executable(stage201_5_arm64_instruction_differential_tests tests/unit/stage201_5_arm64_instruction_differential_tests.cpp)
+target_link_libraries(stage201_5_arm64_instruction_differential_tests PRIVATE winios_core)
+winios_set_warnings(stage201_5_arm64_instruction_differential_tests)
+add_test(NAME stage201_5_arm64_instruction_differential_tests COMMAND stage201_5_arm64_instruction_differential_tests)
+
+add_executable(stage201_6_sysreg_exception_differential_tests tests/unit/stage201_6_sysreg_exception_differential_tests.cpp)
+target_link_libraries(stage201_6_sysreg_exception_differential_tests PRIVATE winios_core)
+winios_set_warnings(stage201_6_sysreg_exception_differential_tests)
+add_test(NAME stage201_6_sysreg_exception_differential_tests COMMAND stage201_6_sysreg_exception_differential_tests)
+
+add_executable(stage201_7_mmu_stage1_differential_tests tests/unit/stage201_7_mmu_stage1_differential_tests.cpp)
+target_link_libraries(stage201_7_mmu_stage1_differential_tests PRIVATE winios_core)
+winios_set_warnings(stage201_7_mmu_stage1_differential_tests)
+add_test(NAME stage201_7_mmu_stage1_differential_tests COMMAND stage201_7_mmu_stage1_differential_tests)
+
+add_executable(stage201_8_stage2_combined_differential_tests tests/unit/stage201_8_stage2_combined_differential_tests.cpp)
+target_link_libraries(stage201_8_stage2_combined_differential_tests PRIVATE winios_core)
+winios_set_warnings(stage201_8_stage2_combined_differential_tests)
+add_test(NAME stage201_8_stage2_combined_differential_tests COMMAND stage201_8_stage2_combined_differential_tests)
+
+add_executable(stage201_10_pac_independent_vector_tests tests/unit/stage201_10_pac_independent_vector_tests.cpp)
+target_link_libraries(stage201_10_pac_independent_vector_tests PRIVATE winios_core)
+winios_set_warnings(stage201_10_pac_independent_vector_tests)
+add_test(NAME stage201_10_pac_independent_vector_tests COMMAND stage201_10_pac_independent_vector_tests)
+
+add_executable(stage201_11_pac_instruction_conformance_tests tests/unit/stage201_11_pac_instruction_conformance_tests.cpp)
+target_link_libraries(stage201_11_pac_instruction_conformance_tests PRIVATE winios_core)
+winios_set_warnings(stage201_11_pac_instruction_conformance_tests)
+add_test(NAME stage201_11_pac_instruction_conformance_tests COMMAND stage201_11_pac_instruction_conformance_tests)
+
+add_executable(stage201_12_pac_context_isolation_tests tests/unit/stage201_12_pac_context_isolation_tests.cpp)
+target_link_libraries(stage201_12_pac_context_isolation_tests PRIVATE winios_core)
+winios_set_warnings(stage201_12_pac_context_isolation_tests)
+add_test(NAME stage201_12_pac_context_isolation_tests COMMAND stage201_12_pac_context_isolation_tests)
+
+add_executable(stage201_13_iommu_stress_tests tests/unit/stage201_13_iommu_stress_tests.cpp)
+target_link_libraries(stage201_13_iommu_stress_tests PRIVATE winios_core)
+winios_set_warnings(stage201_13_iommu_stress_tests)
+add_test(NAME stage201_13_iommu_stress_tests COMMAND stage201_13_iommu_stress_tests)
+
+add_executable(stage201_14_dma_safety_tests tests/unit/stage201_14_dma_safety_tests.cpp)
+target_link_libraries(stage201_14_dma_safety_tests PRIVATE winios_core)
+winios_set_warnings(stage201_14_dma_safety_tests)
+add_test(NAME stage201_14_dma_safety_tests COMMAND stage201_14_dma_safety_tests)
+
+add_executable(stage201_15_gicv3_behavior_tests tests/unit/stage201_15_gicv3_behavior_tests.cpp)
+target_link_libraries(stage201_15_gicv3_behavior_tests PRIVATE winios_core)
+winios_set_warnings(stage201_15_gicv3_behavior_tests)
+add_test(NAME stage201_15_gicv3_behavior_tests COMMAND stage201_15_gicv3_behavior_tests)
+
+add_executable(stage201_16_smp_stress_tests tests/unit/stage201_16_smp_stress_tests.cpp)
+target_link_libraries(stage201_16_smp_stress_tests PRIVATE winios_core)
+winios_set_warnings(stage201_16_smp_stress_tests)
+add_test(NAME stage201_16_smp_stress_tests COMMAND stage201_16_smp_stress_tests)
+
+add_executable(stage201_18_snapshot_restore_tests tests/unit/stage201_18_snapshot_restore_tests.cpp)
+target_link_libraries(stage201_18_snapshot_restore_tests PRIVATE winios_core)
+winios_set_warnings(stage201_18_snapshot_restore_tests)
+add_test(NAME stage201_18_snapshot_restore_tests COMMAND stage201_18_snapshot_restore_tests)
+
+add_executable(stage201_19_snapshot_corruption_tests tests/unit/stage201_19_snapshot_corruption_tests.cpp)
+target_link_libraries(stage201_19_snapshot_corruption_tests PRIVATE winios_core)
+winios_set_warnings(stage201_19_snapshot_corruption_tests)
+add_test(NAME stage201_19_snapshot_corruption_tests COMMAND stage201_19_snapshot_corruption_tests)
+
+add_executable(stage201_20_deterministic_replay_tests tests/unit/stage201_20_deterministic_replay_tests.cpp)
+target_link_libraries(stage201_20_deterministic_replay_tests PRIVATE winios_core)
+winios_set_warnings(stage201_20_deterministic_replay_tests)
+add_test(NAME stage201_20_deterministic_replay_tests COMMAND stage201_20_deterministic_replay_tests)
+
+add_executable(stage201_22_independent_guest_workload_tests tests/unit/stage201_22_independent_guest_workload_tests.cpp)
+target_link_libraries(stage201_22_independent_guest_workload_tests PRIVATE winios_core)
+winios_set_warnings(stage201_22_independent_guest_workload_tests)
+add_test(NAME stage201_22_independent_guest_workload_tests COMMAND stage201_22_independent_guest_workload_tests)
+
+# ==============================================================================
+# WinIOS Campaign 202 Darwin Runtime Modernization & IPC Test Suites
+# ==============================================================================
+add_executable(stage202_9_dyld_modernization_tests tests/unit/stage202_9_dyld_modernization_tests.cpp)
+target_link_libraries(stage202_9_dyld_modernization_tests PRIVATE winios_core)
+winios_set_warnings(stage202_9_dyld_modernization_tests)
+add_test(NAME stage202_9_dyld_modernization_tests COMMAND stage202_9_dyld_modernization_tests)
+
+add_executable(stage202_15_mach_ipc_tests
+    tests/unit/stage202_15_mach_ipc_tests.cpp
+)
+target_link_libraries(stage202_15_mach_ipc_tests PRIVATE winios_core)
+winios_set_warnings(stage202_15_mach_ipc_tests)
+add_test(NAME stage202_15_mach_ipc_tests COMMAND stage202_15_mach_ipc_tests)
+
+add_executable(stage202_19_el2_stage2_fault_tests
+    tests/unit/stage202_19_el2_stage2_fault_tests.cpp
+)
+target_link_libraries(stage202_19_el2_stage2_fault_tests PRIVATE winios_core)
+winios_set_warnings(stage202_19_el2_stage2_fault_tests)
+add_test(NAME stage202_19_el2_stage2_fault_tests COMMAND stage202_19_el2_stage2_fault_tests)
+
+add_executable(stage202_22_dma_performance_tests
+    tests/unit/stage202_22_dma_performance_tests.cpp
+)
+target_link_libraries(stage202_22_dma_performance_tests PRIVATE winios_core)
+winios_set_warnings(stage202_22_dma_performance_tests)
+add_test(NAME stage202_22_dma_performance_tests COMMAND stage202_22_dma_performance_tests)
+
+add_executable(stage202_23_end_to_end_darwin_workload_tests
+    tests/unit/stage202_23_end_to_end_darwin_workload_tests.cpp
+)
+target_link_libraries(stage202_23_end_to_end_darwin_workload_tests PRIVATE winios_core)
+winios_set_warnings(stage202_23_end_to_end_darwin_workload_tests)
+add_test(NAME stage202_23_end_to_end_darwin_workload_tests COMMAND stage202_23_end_to_end_darwin_workload_tests)
+
+# ==============================================================================
+# Campaign 203: Darwin Runtime, Kernel Services & Public Mach-O Compatibility
+# ==============================================================================
+add_executable(stage203_1_arm64e_chained_fixup_pac_tests
+    tests/unit/stage203_1_arm64e_chained_fixup_pac_tests.cpp
+)
+target_link_libraries(stage203_1_arm64e_chained_fixup_pac_tests PRIVATE winios_core)
+winios_set_warnings(stage203_1_arm64e_chained_fixup_pac_tests)
+add_test(NAME stage203_1_arm64e_chained_fixup_pac_tests COMMAND stage203_1_arm64e_chained_fixup_pac_tests)
+
+add_executable(stage203_2_el2_syndrome_hpfar_audit_tests
+    tests/unit/stage203_2_el2_syndrome_hpfar_audit_tests.cpp
+)
+target_link_libraries(stage203_2_el2_syndrome_hpfar_audit_tests PRIVATE winios_core)
+winios_set_warnings(stage203_2_el2_syndrome_hpfar_audit_tests)
+add_test(NAME stage203_2_el2_syndrome_hpfar_audit_tests COMMAND stage203_2_el2_syndrome_hpfar_audit_tests)
+
+add_executable(stage203_3_dma_mach_ipc_audit_tests
+    tests/unit/stage203_3_dma_mach_ipc_audit_tests.cpp
+)
+target_link_libraries(stage203_3_dma_mach_ipc_audit_tests PRIVATE winios_core)
+winios_set_warnings(stage203_3_dma_mach_ipc_audit_tests)
+add_test(NAME stage203_3_dma_mach_ipc_audit_tests COMMAND stage203_3_dma_mach_ipc_audit_tests)
+
+add_executable(stage203_4_macho_load_command_audit_tests
+    tests/unit/stage203_4_macho_load_command_audit_tests.cpp
+)
+target_link_libraries(stage203_4_macho_load_command_audit_tests PRIVATE winios_core)
+winios_set_warnings(stage203_4_macho_load_command_audit_tests)
+add_test(NAME stage203_4_macho_load_command_audit_tests COMMAND stage203_4_macho_load_command_audit_tests)
+
+add_executable(stage203_5_dyld_dependency_graph_tests
+    tests/unit/stage203_5_dyld_dependency_graph_tests.cpp
+)
+target_link_libraries(stage203_5_dyld_dependency_graph_tests PRIVATE winios_core)
+winios_set_warnings(stage203_5_dyld_dependency_graph_tests)
+add_test(NAME stage203_5_dyld_dependency_graph_tests COMMAND stage203_5_dyld_dependency_graph_tests)
+
+add_executable(stage203_6_symbol_resolution_tests
+    tests/unit/stage203_6_symbol_resolution_tests.cpp
+)
+target_link_libraries(stage203_6_symbol_resolution_tests PRIVATE winios_core)
+winios_set_warnings(stage203_6_symbol_resolution_tests)
+add_test(NAME stage203_6_symbol_resolution_tests COMMAND stage203_6_symbol_resolution_tests)
+
+add_executable(stage203_7_chained_fixup_coverage_tests
+    tests/unit/stage203_7_chained_fixup_coverage_tests.cpp
+)
+target_link_libraries(stage203_7_chained_fixup_coverage_tests PRIVATE winios_core)
+winios_set_warnings(stage203_7_chained_fixup_coverage_tests)
+add_test(NAME stage203_7_chained_fixup_coverage_tests COMMAND stage203_7_chained_fixup_coverage_tests)
+
+add_executable(stage203_8_relocation_rebase_bind_tests
+    tests/unit/stage203_8_relocation_rebase_bind_tests.cpp
+)
+target_link_libraries(stage203_8_relocation_rebase_bind_tests PRIVATE winios_core)
+winios_set_warnings(stage203_8_relocation_rebase_bind_tests)
+add_test(NAME stage203_8_relocation_rebase_bind_tests COMMAND stage203_8_relocation_rebase_bind_tests)
+
+add_executable(stage203_9_image_initializer_tests
+    tests/unit/stage203_9_image_initializer_tests.cpp
+)
+target_link_libraries(stage203_9_image_initializer_tests PRIVATE winios_core)
+winios_set_warnings(stage203_9_image_initializer_tests)
+add_test(NAME stage203_9_image_initializer_tests COMMAND stage203_9_image_initializer_tests)
+
+add_executable(stage203_10_synthetic_dyld_integration_tests
+    tests/unit/stage203_10_synthetic_dyld_integration_tests.cpp
+)
+target_link_libraries(stage203_10_synthetic_dyld_integration_tests PRIVATE winios_core)
+winios_set_warnings(stage203_10_synthetic_dyld_integration_tests)
+add_test(NAME stage203_10_synthetic_dyld_integration_tests COMMAND stage203_10_synthetic_dyld_integration_tests)
+
+add_executable(stage203_11_vm_object_model_tests
+    tests/unit/stage203_11_vm_object_model_tests.cpp
+)
+target_link_libraries(stage203_11_vm_object_model_tests PRIVATE winios_core)
+winios_set_warnings(stage203_11_vm_object_model_tests)
+add_test(NAME stage203_11_vm_object_model_tests COMMAND stage203_11_vm_object_model_tests)
+
+add_executable(stage203_12_mmap_foundation_tests
+    tests/unit/stage203_12_mmap_foundation_tests.cpp
+)
+target_link_libraries(stage203_12_mmap_foundation_tests PRIVATE winios_core)
+winios_set_warnings(stage203_12_mmap_foundation_tests)
+add_test(NAME stage203_12_mmap_foundation_tests COMMAND stage203_12_mmap_foundation_tests)
+
+add_executable(stage203_13_munmap_lifecycle_tests
+    tests/unit/stage203_13_munmap_lifecycle_tests.cpp
+)
+target_link_libraries(stage203_13_munmap_lifecycle_tests PRIVATE winios_core)
+winios_set_warnings(stage203_13_munmap_lifecycle_tests)
+add_test(NAME stage203_13_munmap_lifecycle_tests COMMAND stage203_13_munmap_lifecycle_tests)
+
+add_executable(stage203_14_mprotect_permission_tests
+    tests/unit/stage203_14_mprotect_permission_tests.cpp
+)
+target_link_libraries(stage203_14_mprotect_permission_tests PRIVATE winios_core)
+winios_set_warnings(stage203_14_mprotect_permission_tests)
+add_test(NAME stage203_14_mprotect_permission_tests COMMAND stage203_14_mprotect_permission_tests)
+
+add_executable(stage203_15_mach_vm_foundation_tests
+    tests/unit/stage203_15_mach_vm_foundation_tests.cpp
+)
+target_link_libraries(stage203_15_mach_vm_foundation_tests PRIVATE winios_core)
+winios_set_warnings(stage203_15_mach_vm_foundation_tests)
+add_test(NAME stage203_15_mach_vm_foundation_tests COMMAND stage203_15_mach_vm_foundation_tests)
+
+add_executable(stage203_16_shared_backing_cow_tests
+    tests/unit/stage203_16_shared_backing_cow_tests.cpp
+)
+target_link_libraries(stage203_16_shared_backing_cow_tests PRIVATE winios_core)
+winios_set_warnings(stage203_16_shared_backing_cow_tests)
+add_test(NAME stage203_16_shared_backing_cow_tests COMMAND stage203_16_shared_backing_cow_tests)
+
+add_executable(stage203_17_mach_ipc_port_sets_notifications_tests
+    tests/unit/stage203_17_mach_ipc_port_sets_notifications_tests.cpp
+)
+target_link_libraries(stage203_17_mach_ipc_port_sets_notifications_tests PRIVATE winios_core)
+winios_set_warnings(stage203_17_mach_ipc_port_sets_notifications_tests)
+add_test(NAME stage203_17_mach_ipc_port_sets_notifications_tests COMMAND stage203_17_mach_ipc_port_sets_notifications_tests)
+
+add_executable(stage203_18_mach_message_descriptors_tests
+    tests/unit/stage203_18_mach_message_descriptors_tests.cpp
+)
+target_link_libraries(stage203_18_mach_message_descriptors_tests PRIVATE winios_core)
+winios_set_warnings(stage203_18_mach_message_descriptors_tests)
+add_test(NAME stage203_18_mach_message_descriptors_tests COMMAND stage203_18_mach_message_descriptors_tests)
+
+add_executable(stage203_19_mach_ipc_timeout_cancellation_tests
+    tests/unit/stage203_19_mach_ipc_timeout_cancellation_tests.cpp
+)
+target_link_libraries(stage203_19_mach_ipc_timeout_cancellation_tests PRIVATE winios_core)
+winios_set_warnings(stage203_19_mach_ipc_timeout_cancellation_tests)
+add_test(NAME stage203_19_mach_ipc_timeout_cancellation_tests COMMAND stage203_19_mach_ipc_timeout_cancellation_tests)
+
+add_executable(stage203_20_darwin_syscall_dispatcher_tests
+    tests/unit/stage203_20_darwin_syscall_dispatcher_tests.cpp
+)
+target_link_libraries(stage203_20_darwin_syscall_dispatcher_tests PRIVATE winios_core)
+winios_set_warnings(stage203_20_darwin_syscall_dispatcher_tests)
+add_test(NAME stage203_20_darwin_syscall_dispatcher_tests COMMAND stage203_20_darwin_syscall_dispatcher_tests)
+
+add_executable(stage203_21_process_startup_tests
+    tests/unit/stage203_21_process_startup_tests.cpp
+)
+target_link_libraries(stage203_21_process_startup_tests PRIVATE winios_core)
+winios_set_warnings(stage203_21_process_startup_tests)
+add_test(NAME stage203_21_process_startup_tests COMMAND stage203_21_process_startup_tests)
+
+add_executable(stage203_22_tls_thread_runtime_tests
+    tests/unit/stage203_22_tls_thread_runtime_tests.cpp
+)
+target_link_libraries(stage203_22_tls_thread_runtime_tests PRIVATE winios_core)
+winios_set_warnings(stage203_22_tls_thread_runtime_tests)
+add_test(NAME stage203_22_tls_thread_runtime_tests COMMAND stage203_22_tls_thread_runtime_tests)
+
+add_executable(stage203_23_end_to_end_darwin_workload_tests
+    tests/unit/stage203_23_end_to_end_darwin_workload_tests.cpp
+)
+target_link_libraries(stage203_23_end_to_end_darwin_workload_tests PRIVATE winios_core)
+winios_set_warnings(stage203_23_end_to_end_darwin_workload_tests)
+add_test(NAME stage203_23_end_to_end_darwin_workload_tests COMMAND stage203_23_end_to_end_darwin_workload_tests)
+
+# ==============================================================================
+# WinIOS Campaign 204 Mach-O Application Execution & Darwin Runtime Tests
+# ==============================================================================
+add_executable(stage204_1_hpfar_el2_reverification_tests
+    tests/unit/stage204_1_hpfar_el2_reverification_tests.cpp
+)
+target_link_libraries(stage204_1_hpfar_el2_reverification_tests PRIVATE winios_core)
+winios_set_warnings(stage204_1_hpfar_el2_reverification_tests)
+add_test(NAME stage204_1_hpfar_el2_reverification_tests COMMAND stage204_1_hpfar_el2_reverification_tests)
+
+add_executable(stage204_2_dma_benchmark_reproducibility_tests
+    tests/unit/stage204_2_dma_benchmark_reproducibility_tests.cpp
+)
+target_link_libraries(stage204_2_dma_benchmark_reproducibility_tests PRIVATE winios_core)
+winios_set_warnings(stage204_2_dma_benchmark_reproducibility_tests)
+add_test(NAME stage204_2_dma_benchmark_reproducibility_tests COMMAND stage204_2_dma_benchmark_reproducibility_tests)
+
+add_executable(stage204_3_mach_ipc_reconciliation_tests
+    tests/unit/stage204_3_mach_ipc_reconciliation_tests.cpp
+)
+target_link_libraries(stage204_3_mach_ipc_reconciliation_tests PRIVATE winios_core)
+winios_set_warnings(stage204_3_mach_ipc_reconciliation_tests)
+add_test(NAME stage204_3_mach_ipc_reconciliation_tests COMMAND stage204_3_mach_ipc_reconciliation_tests)
+
+add_executable(stage204_4_macho_fixture_corpus_tests
+    tests/unit/stage204_4_macho_fixture_corpus_tests.cpp
+)
+target_link_libraries(stage204_4_macho_fixture_corpus_tests PRIVATE winios_core)
+winios_set_warnings(stage204_4_macho_fixture_corpus_tests)
+add_test(NAME stage204_4_macho_fixture_corpus_tests COMMAND stage204_4_macho_fixture_corpus_tests)
+
+add_executable(stage204_5_segment_mapping_vm_tests
+    tests/unit/stage204_5_segment_mapping_vm_tests.cpp
+)
+target_link_libraries(stage204_5_segment_mapping_vm_tests PRIVATE winios_core)
+winios_set_warnings(stage204_5_segment_mapping_vm_tests)
+add_test(NAME stage204_5_segment_mapping_vm_tests COMMAND stage204_5_segment_mapping_vm_tests)
+
+add_executable(stage204_6_export_trie_metadata_tests
+    tests/unit/stage204_6_export_trie_metadata_tests.cpp
+)
+target_link_libraries(stage204_6_export_trie_metadata_tests PRIVATE winios_core)
+winios_set_warnings(stage204_6_export_trie_metadata_tests)
+add_test(NAME stage204_6_export_trie_metadata_tests COMMAND stage204_6_export_trie_metadata_tests)
+
+add_executable(stage204_7_binding_resolution_tests
+    tests/unit/stage204_7_binding_resolution_tests.cpp
+)
+target_link_libraries(stage204_7_binding_resolution_tests PRIVATE winios_core)
+winios_set_warnings(stage204_7_binding_resolution_tests)
+add_test(NAME stage204_7_binding_resolution_tests COMMAND stage204_7_binding_resolution_tests)
+
+add_executable(stage204_8_rpath_dependency_identity_tests
+    tests/unit/stage204_8_rpath_dependency_identity_tests.cpp
+)
+target_link_libraries(stage204_8_rpath_dependency_identity_tests PRIVATE winios_core)
+winios_set_warnings(stage204_8_rpath_dependency_identity_tests)
+add_test(NAME stage204_8_rpath_dependency_identity_tests COMMAND stage204_8_rpath_dependency_identity_tests)
+
+add_executable(stage204_9_loader_relocation_protection_tests
+    tests/unit/stage204_9_loader_relocation_protection_tests.cpp
+)
+target_link_libraries(stage204_9_loader_relocation_protection_tests PRIVATE winios_core)
+winios_set_warnings(stage204_9_loader_relocation_protection_tests)
+add_test(NAME stage204_9_loader_relocation_protection_tests COMMAND stage204_9_loader_relocation_protection_tests)
+
+add_executable(stage204_10_image_initialization_order_tests
+    tests/unit/stage204_10_image_initialization_order_tests.cpp
+)
+target_link_libraries(stage204_10_image_initialization_order_tests PRIVATE winios_core)
+winios_set_warnings(stage204_10_image_initialization_order_tests)
+add_test(NAME stage204_10_image_initialization_order_tests COMMAND stage204_10_image_initialization_order_tests)
+
+add_executable(stage204_11_libsystem_compatibility_tests
+    tests/unit/stage204_11_libsystem_compatibility_tests.cpp
+)
+target_link_libraries(stage204_11_libsystem_compatibility_tests PRIVATE winios_core)
+winios_set_warnings(stage204_11_libsystem_compatibility_tests)
+add_test(NAME stage204_11_libsystem_compatibility_tests COMMAND stage204_11_libsystem_compatibility_tests)
+
+add_executable(stage204_12_vfs_architecture_tests
+    tests/unit/stage204_12_vfs_architecture_tests.cpp
+)
+target_link_libraries(stage204_12_vfs_architecture_tests PRIVATE winios_core)
+winios_set_warnings(stage204_12_vfs_architecture_tests)
+add_test(NAME stage204_12_vfs_architecture_tests COMMAND stage204_12_vfs_architecture_tests)
+
+add_executable(stage204_13_file_descriptors_io_tests
+    tests/unit/stage204_13_file_descriptors_io_tests.cpp
+)
+target_link_libraries(stage204_13_file_descriptors_io_tests PRIVATE winios_core)
+winios_set_warnings(stage204_13_file_descriptors_io_tests)
+add_test(NAME stage204_13_file_descriptors_io_tests COMMAND stage204_13_file_descriptors_io_tests)
+
+add_executable(stage204_14_bsd_syscall_dispatcher_tests
+    tests/unit/stage204_14_bsd_syscall_dispatcher_tests.cpp
+)
+target_link_libraries(stage204_14_bsd_syscall_dispatcher_tests PRIVATE winios_core)
+winios_set_warnings(stage204_14_bsd_syscall_dispatcher_tests)
+add_test(NAME stage204_14_bsd_syscall_dispatcher_tests COMMAND stage204_14_bsd_syscall_dispatcher_tests)
+
+add_executable(stage204_15_process_identity_env_tests
+    tests/unit/stage204_15_process_identity_env_tests.cpp
+)
+target_link_libraries(stage204_15_process_identity_env_tests PRIVATE winios_core)
+winios_set_warnings(stage204_15_process_identity_env_tests)
+add_test(NAME stage204_15_process_identity_env_tests COMMAND stage204_15_process_identity_env_tests)
+
+add_executable(stage204_16_thread_lifecycle_tests
+    tests/unit/stage204_16_thread_lifecycle_tests.cpp
+)
+target_link_libraries(stage204_16_thread_lifecycle_tests PRIVATE winios_core)
+winios_set_warnings(stage204_16_thread_lifecycle_tests)
+add_test(NAME stage204_16_thread_lifecycle_tests COMMAND stage204_16_thread_lifecycle_tests)
+
+add_executable(stage204_17_pthread_sync_tests
+    tests/unit/stage204_17_pthread_sync_tests.cpp
+)
+target_link_libraries(stage204_17_pthread_sync_tests PRIVATE winios_core)
+winios_set_warnings(stage204_17_pthread_sync_tests)
+add_test(NAME stage204_17_pthread_sync_tests COMMAND stage204_17_pthread_sync_tests)
+
+add_executable(stage204_18_instruction_coverage_tests
+    tests/unit/stage204_18_instruction_coverage_tests.cpp
+)
+target_link_libraries(stage204_18_instruction_coverage_tests PRIVATE winios_core)
+winios_set_warnings(stage204_18_instruction_coverage_tests)
+add_test(NAME stage204_18_instruction_coverage_tests COMMAND stage204_18_instruction_coverage_tests)
+
+add_executable(stage204_19_application_runner_tests
+    tests/unit/stage204_19_application_runner_tests.cpp
+)
+target_link_libraries(stage204_19_application_runner_tests PRIVATE winios_core)
+winios_set_warnings(stage204_19_application_runner_tests)
+add_test(NAME stage204_19_application_runner_tests COMMAND stage204_19_application_runner_tests)
+
+add_executable(stage204_20_execution_tracing_tests
+    tests/unit/stage204_20_execution_tracing_tests.cpp
+)
+target_link_libraries(stage204_20_execution_tracing_tests PRIVATE winios_core)
+winios_set_warnings(stage204_20_execution_tracing_tests)
+add_test(NAME stage204_20_execution_tracing_tests COMMAND stage204_20_execution_tracing_tests)
+
+add_executable(stage204_21_workload_compatibility_tests
+    tests/unit/stage204_21_workload_compatibility_tests.cpp
+)
+target_link_libraries(stage204_21_workload_compatibility_tests PRIVATE winios_core)
+winios_set_warnings(stage204_21_workload_compatibility_tests)
+add_test(NAME stage204_21_workload_compatibility_tests COMMAND stage204_21_workload_compatibility_tests)
+
+add_executable(stage204_22_security_hardening_tests
+    tests/unit/stage204_22_security_hardening_tests.cpp
+)
+target_link_libraries(stage204_22_security_hardening_tests PRIVATE winios_core)
+winios_set_warnings(stage204_22_security_hardening_tests)
+add_test(NAME stage204_22_security_hardening_tests COMMAND stage204_22_security_hardening_tests)
+
+add_executable(stage204_23_e2e_workload_demos_tests
+    tests/unit/stage204_23_e2e_workload_demos_tests.cpp
+)
+target_link_libraries(stage204_23_e2e_workload_demos_tests PRIVATE winios_core)
+winios_set_warnings(stage204_23_e2e_workload_demos_tests)
+add_test(NAME stage204_23_e2e_workload_demos_tests COMMAND stage204_23_e2e_workload_demos_tests)
+
+add_executable(stage205_4_kernel_image_parser_tests
+    tests/unit/stage205_4_kernel_image_parser_tests.cpp
+)
+target_link_libraries(stage205_4_kernel_image_parser_tests PRIVATE winios_core)
+winios_set_warnings(stage205_4_kernel_image_parser_tests)
+add_test(NAME stage205_4_kernel_image_parser_tests COMMAND stage205_4_kernel_image_parser_tests)
+
+add_executable(stage205_5_kernel_memory_layout_tests
+    tests/unit/stage205_5_kernel_memory_layout_tests.cpp
+)
+target_link_libraries(stage205_5_kernel_memory_layout_tests PRIVATE winios_core)
+winios_set_warnings(stage205_5_kernel_memory_layout_tests)
+add_test(NAME stage205_5_kernel_memory_layout_tests COMMAND stage205_5_kernel_memory_layout_tests)
+
+add_executable(stage205_6_kernel_image_mapping_tests
+    tests/unit/stage205_6_kernel_image_mapping_tests.cpp
+)
+target_link_libraries(stage205_6_kernel_image_mapping_tests PRIVATE winios_core)
+winios_set_warnings(stage205_6_kernel_image_mapping_tests)
+add_test(NAME stage205_6_kernel_image_mapping_tests COMMAND stage205_6_kernel_image_mapping_tests)
+
+add_executable(stage205_7_boot_memory_descriptor_tests
+    tests/unit/stage205_7_boot_memory_descriptor_tests.cpp
+)
+target_link_libraries(stage205_7_boot_memory_descriptor_tests PRIVATE winios_core)
+winios_set_warnings(stage205_7_boot_memory_descriptor_tests)
+add_test(NAME stage205_7_boot_memory_descriptor_tests COMMAND stage205_7_boot_memory_descriptor_tests)
+
+add_executable(stage205_8_arm64_cpu_boot_state_tests
+    tests/unit/stage205_8_arm64_cpu_boot_state_tests.cpp
+)
+target_link_libraries(stage205_8_arm64_cpu_boot_state_tests PRIVATE winios_core)
+winios_set_warnings(stage205_8_arm64_cpu_boot_state_tests)
+add_test(NAME stage205_8_arm64_cpu_boot_state_tests COMMAND stage205_8_arm64_cpu_boot_state_tests)
+
+add_executable(stage205_9_device_tree_boot_tests
+    tests/unit/stage205_9_device_tree_boot_tests.cpp
+)
+target_link_libraries(stage205_9_device_tree_boot_tests PRIVATE winios_core)
+winios_set_warnings(stage205_9_device_tree_boot_tests)
+add_test(NAME stage205_9_device_tree_boot_tests COMMAND stage205_9_device_tree_boot_tests)
+
+add_executable(stage205_10_kernel_exception_vectors_tests
+    tests/unit/stage205_10_kernel_exception_vectors_tests.cpp
+)
+target_link_libraries(stage205_10_kernel_exception_vectors_tests PRIVATE winios_core)
+winios_set_warnings(stage205_10_kernel_exception_vectors_tests)
+add_test(NAME stage205_10_kernel_exception_vectors_tests COMMAND stage205_10_kernel_exception_vectors_tests)
+
+add_executable(stage205_11_timer_interrupt_boot_services_tests
+    tests/unit/stage205_11_timer_interrupt_boot_services_tests.cpp
+)
+target_link_libraries(stage205_11_timer_interrupt_boot_services_tests PRIVATE winios_core)
+winios_set_warnings(stage205_11_timer_interrupt_boot_services_tests)
+add_test(NAME stage205_11_timer_interrupt_boot_services_tests COMMAND stage205_11_timer_interrupt_boot_services_tests)
+
+add_executable(stage205_12_kernel_boot_args_tests
+    tests/unit/stage205_12_kernel_boot_args_tests.cpp
+)
+target_link_libraries(stage205_12_kernel_boot_args_tests PRIVATE winios_core)
+winios_set_warnings(stage205_12_kernel_boot_args_tests)
+add_test(NAME stage205_12_kernel_boot_args_tests COMMAND stage205_12_kernel_boot_args_tests)
+
+add_executable(stage205_13_kernel_entry_handoff_tests
+    tests/unit/stage205_13_kernel_entry_handoff_tests.cpp
+)
+target_link_libraries(stage205_13_kernel_entry_handoff_tests PRIVATE winios_core)
+winios_set_warnings(stage205_13_kernel_entry_handoff_tests)
+add_test(NAME stage205_13_kernel_entry_handoff_tests COMMAND stage205_13_kernel_entry_handoff_tests)
+
+add_executable(stage205_14_independent_kernel_fixture_tests
+    tests/unit/stage205_14_independent_kernel_fixture_tests.cpp
+)
+target_link_libraries(stage205_14_independent_kernel_fixture_tests PRIVATE winios_core)
+winios_set_warnings(stage205_14_independent_kernel_fixture_tests)
+add_test(NAME stage205_14_independent_kernel_fixture_tests COMMAND stage205_14_independent_kernel_fixture_tests)
+
+add_executable(stage205_15_kernel_instruction_coverage_tests
+    tests/unit/stage205_15_kernel_instruction_coverage_tests.cpp
+)
+target_link_libraries(stage205_15_kernel_instruction_coverage_tests PRIVATE winios_core)
+winios_set_warnings(stage205_15_kernel_instruction_coverage_tests)
+add_test(NAME stage205_15_kernel_instruction_coverage_tests COMMAND stage205_15_kernel_instruction_coverage_tests)
+
+add_executable(stage205_16_kernel_fault_recovery_tests
+    tests/unit/stage205_16_kernel_fault_recovery_tests.cpp
+)
+target_link_libraries(stage205_16_kernel_fault_recovery_tests PRIVATE winios_core)
+winios_set_warnings(stage205_16_kernel_fault_recovery_tests)
+add_test(NAME stage205_16_kernel_fault_recovery_tests COMMAND stage205_16_kernel_fault_recovery_tests)
+
+add_executable(stage205_17_early_kernel_services_tests
+    tests/unit/stage205_17_early_kernel_services_tests.cpp
+)
+target_link_libraries(stage205_17_early_kernel_services_tests PRIVATE winios_core)
+winios_set_warnings(stage205_17_early_kernel_services_tests)
+add_test(NAME stage205_17_early_kernel_services_tests COMMAND stage205_17_early_kernel_services_tests)
+
+add_executable(stage205_18_xnu_execution_attempt_tests
+    tests/unit/stage205_18_xnu_execution_attempt_tests.cpp
+)
+target_link_libraries(stage205_18_xnu_execution_attempt_tests PRIVATE winios_core)
+winios_set_warnings(stage205_18_xnu_execution_attempt_tests)
+add_test(NAME stage205_18_xnu_execution_attempt_tests COMMAND stage205_18_xnu_execution_attempt_tests)
+
+add_executable(stage205_19_xnu_early_init_compatibility_tests
+    tests/unit/stage205_19_xnu_early_init_compatibility_tests.cpp
+)
+target_link_libraries(stage205_19_xnu_early_init_compatibility_tests PRIVATE winios_core)
+winios_set_warnings(stage205_19_xnu_early_init_compatibility_tests)
+add_test(NAME stage205_19_xnu_early_init_compatibility_tests COMMAND stage205_19_xnu_early_init_compatibility_tests)
+
+add_executable(stage205_20_smp_kernel_boot_tests
+    tests/unit/stage205_20_smp_kernel_boot_tests.cpp
+)
+target_link_libraries(stage205_20_smp_kernel_boot_tests PRIVATE winios_core)
+winios_set_warnings(stage205_20_smp_kernel_boot_tests)
+add_test(NAME stage205_20_smp_kernel_boot_tests COMMAND stage205_20_smp_kernel_boot_tests)
+
+add_executable(stage205_21_kernel_boot_diagnostics_tests
+    tests/unit/stage205_21_kernel_boot_diagnostics_tests.cpp
+)
+target_link_libraries(stage205_21_kernel_boot_diagnostics_tests PRIVATE winios_core)
+winios_set_warnings(stage205_21_kernel_boot_diagnostics_tests)
+add_test(NAME stage205_21_kernel_boot_diagnostics_tests COMMAND stage205_21_kernel_boot_diagnostics_tests)
+
+add_executable(stage205_22_kernel_snapshot_replay_tests
+    tests/unit/stage205_22_kernel_snapshot_replay_tests.cpp
+)
+target_link_libraries(stage205_22_kernel_snapshot_replay_tests PRIVATE winios_core)
+winios_set_warnings(stage205_22_kernel_snapshot_replay_tests)
+add_test(NAME stage205_22_kernel_snapshot_replay_tests COMMAND stage205_22_kernel_snapshot_replay_tests)
+
+add_executable(stage205_23_boot_security_adversarial_tests
+    tests/unit/stage205_23_boot_security_adversarial_tests.cpp
+)
+target_link_libraries(stage205_23_boot_security_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage205_23_boot_security_adversarial_tests)
+add_test(NAME stage205_23_boot_security_adversarial_tests COMMAND stage205_23_boot_security_adversarial_tests)
+
+# =============================================================================
+# Campaign 207: Genuine XNU Machine-Dependent Initialization Test Suites
+# =============================================================================
+add_executable(stage207_7_genuine_c_entry_tests
+    tests/unit/stage207_7_genuine_c_entry_tests.cpp
+)
+target_link_libraries(stage207_7_genuine_c_entry_tests PRIVATE winios_core)
+winios_set_warnings(stage207_7_genuine_c_entry_tests)
+add_test(NAME stage207_7_genuine_c_entry_tests COMMAND stage207_7_genuine_c_entry_tests)
+
+add_executable(stage207_10_physical_memory_tests
+    tests/unit/stage207_10_physical_memory_tests.cpp
+)
+target_link_libraries(stage207_10_physical_memory_tests PRIVATE winios_core)
+winios_set_warnings(stage207_10_physical_memory_tests)
+add_test(NAME stage207_10_physical_memory_tests COMMAND stage207_10_physical_memory_tests)
+
+add_executable(stage207_11_kernel_virtual_memory_tests
+    tests/unit/stage207_11_kernel_virtual_memory_tests.cpp
+)
+target_link_libraries(stage207_11_kernel_virtual_memory_tests PRIVATE winios_core)
+winios_set_warnings(stage207_11_kernel_virtual_memory_tests)
+add_test(NAME stage207_11_kernel_virtual_memory_tests COMMAND stage207_11_kernel_virtual_memory_tests)
+
+add_executable(stage207_12_arm64_translation_tests
+    tests/unit/stage207_12_arm64_translation_tests.cpp
+)
+target_link_libraries(stage207_12_arm64_translation_tests PRIVATE winios_core)
+winios_set_warnings(stage207_12_arm64_translation_tests)
+add_test(NAME stage207_12_arm64_translation_tests COMMAND stage207_12_arm64_translation_tests)
+
+add_executable(stage207_13_cpu_feature_init_tests
+    tests/unit/stage207_13_cpu_feature_init_tests.cpp
+)
+target_link_libraries(stage207_13_cpu_feature_init_tests PRIVATE winios_core)
+winios_set_warnings(stage207_13_cpu_feature_init_tests)
+add_test(NAME stage207_13_cpu_feature_init_tests COMMAND stage207_13_cpu_feature_init_tests)
+
+add_executable(stage207_14_aic2_integration_tests
+    tests/unit/stage207_14_aic2_integration_tests.cpp
+)
+target_link_libraries(stage207_14_aic2_integration_tests PRIVATE winios_core)
+winios_set_warnings(stage207_14_aic2_integration_tests)
+add_test(NAME stage207_14_aic2_integration_tests COMMAND stage207_14_aic2_integration_tests)
+
+add_executable(stage207_15_timer_init_tests
+    tests/unit/stage207_15_timer_init_tests.cpp
+)
+target_link_libraries(stage207_15_timer_init_tests PRIVATE winios_core)
+winios_set_warnings(stage207_15_timer_init_tests)
+add_test(NAME stage207_15_timer_init_tests COMMAND stage207_15_timer_init_tests)
+
+add_executable(stage207_16_early_console_tests
+    tests/unit/stage207_16_early_console_tests.cpp
+)
+target_link_libraries(stage207_16_early_console_tests PRIVATE winios_core)
+winios_set_warnings(stage207_16_early_console_tests)
+add_test(NAME stage207_16_early_console_tests COMMAND stage207_16_early_console_tests)
+
+add_executable(stage207_17_function_call_trace_tests
+    tests/unit/stage207_17_function_call_trace_tests.cpp
+)
+target_link_libraries(stage207_17_function_call_trace_tests PRIVATE winios_core)
+winios_set_warnings(stage207_17_function_call_trace_tests)
+add_test(NAME stage207_17_function_call_trace_tests COMMAND stage207_17_function_call_trace_tests)
+
+add_executable(stage207_18_initialization_milestones_tests
+    tests/unit/stage207_18_initialization_milestones_tests.cpp
+)
+target_link_libraries(stage207_18_initialization_milestones_tests PRIVATE winios_core)
+winios_set_warnings(stage207_18_initialization_milestones_tests)
+add_test(NAME stage207_18_initialization_milestones_tests COMMAND stage207_18_initialization_milestones_tests)
+
+add_executable(stage207_19_kernel_failure_recovery_tests
+    tests/unit/stage207_19_kernel_failure_recovery_tests.cpp
+)
+target_link_libraries(stage207_19_kernel_failure_recovery_tests PRIVATE winios_core)
+winios_set_warnings(stage207_19_kernel_failure_recovery_tests)
+add_test(NAME stage207_19_kernel_failure_recovery_tests COMMAND stage207_19_kernel_failure_recovery_tests)
+
+add_executable(stage207_20_secondary_core_startup_tests
+    tests/unit/stage207_20_secondary_core_startup_tests.cpp
+)
+target_link_libraries(stage207_20_secondary_core_startup_tests PRIVATE winios_core)
+winios_set_warnings(stage207_20_secondary_core_startup_tests)
+add_test(NAME stage207_20_secondary_core_startup_tests COMMAND stage207_20_secondary_core_startup_tests)
+
+add_executable(stage207_21_kernel_atomics_scheduler_tests
+    tests/unit/stage207_21_kernel_atomics_scheduler_tests.cpp
+)
+target_link_libraries(stage207_21_kernel_atomics_scheduler_tests PRIVATE winios_core)
+winios_set_warnings(stage207_21_kernel_atomics_scheduler_tests)
+add_test(NAME stage207_21_kernel_atomics_scheduler_tests COMMAND stage207_21_kernel_atomics_scheduler_tests)
+
+add_executable(stage207_22_snapshot_replay_tests
+    tests/unit/stage207_22_snapshot_replay_tests.cpp
+)
+target_link_libraries(stage207_22_snapshot_replay_tests PRIVATE winios_core)
+winios_set_warnings(stage207_22_snapshot_replay_tests)
+add_test(NAME stage207_22_snapshot_replay_tests COMMAND stage207_22_snapshot_replay_tests)
+
+add_executable(stage207_23_adversarial_boot_tests
+    tests/unit/stage207_23_adversarial_boot_tests.cpp
+)
+target_link_libraries(stage207_23_adversarial_boot_tests PRIVATE winios_core)
+winios_set_warnings(stage207_23_adversarial_boot_tests)
+add_test(NAME stage207_23_adversarial_boot_tests COMMAND stage207_23_adversarial_boot_tests)
+
+add_executable(stage206_11_bootstrap_trace_expansion_tests
+    tests/unit/stage206_11_bootstrap_trace_expansion_tests.cpp
+)
+target_link_libraries(stage206_11_bootstrap_trace_expansion_tests PRIVATE winios_core)
+winios_set_warnings(stage206_11_bootstrap_trace_expansion_tests)
+add_test(NAME stage206_11_bootstrap_trace_expansion_tests COMMAND stage206_11_bootstrap_trace_expansion_tests)
+
+add_executable(stage206_12_bootstrap_memory_validation_tests
+    tests/unit/stage206_12_bootstrap_memory_validation_tests.cpp
+)
+target_link_libraries(stage206_12_bootstrap_memory_validation_tests PRIVATE winios_core)
+winios_set_warnings(stage206_12_bootstrap_memory_validation_tests)
+add_test(NAME stage206_12_bootstrap_memory_validation_tests COMMAND stage206_12_bootstrap_memory_validation_tests)
+
+add_executable(stage206_13_bootstrap_pagetable_execution_tests
+    tests/unit/stage206_13_bootstrap_pagetable_execution_tests.cpp
+)
+target_link_libraries(stage206_13_bootstrap_pagetable_execution_tests PRIVATE winios_core)
+winios_set_warnings(stage206_13_bootstrap_pagetable_execution_tests)
+add_test(NAME stage206_13_bootstrap_pagetable_execution_tests COMMAND stage206_13_bootstrap_pagetable_execution_tests)
+
+add_executable(stage206_14_kernel_memory_protection_tests
+    tests/unit/stage206_14_kernel_memory_protection_tests.cpp
+)
+target_link_libraries(stage206_14_kernel_memory_protection_tests PRIVATE winios_core)
+winios_set_warnings(stage206_14_kernel_memory_protection_tests)
+add_test(NAME stage206_14_kernel_memory_protection_tests COMMAND stage206_14_kernel_memory_protection_tests)
+
+add_executable(stage206_15_early_physical_allocator_tests
+    tests/unit/stage206_15_early_physical_allocator_tests.cpp
+)
+target_link_libraries(stage206_15_early_physical_allocator_tests PRIVATE winios_core)
+winios_set_warnings(stage206_15_early_physical_allocator_tests)
+add_test(NAME stage206_15_early_physical_allocator_tests COMMAND stage206_15_early_physical_allocator_tests)
+
+add_executable(stage206_16_early_console_diagnostics_tests
+    tests/unit/stage206_16_early_console_diagnostics_tests.cpp
+)
+target_link_libraries(stage206_16_early_console_diagnostics_tests PRIVATE winios_core)
+winios_set_warnings(stage206_16_early_console_diagnostics_tests)
+add_test(NAME stage206_16_early_console_diagnostics_tests COMMAND stage206_16_early_console_diagnostics_tests)
+
+add_executable(stage206_17_early_cpu_init_tests
+    tests/unit/stage206_17_early_cpu_init_tests.cpp
+)
+target_link_libraries(stage206_17_early_cpu_init_tests PRIVATE winios_core)
+winios_set_warnings(stage206_17_early_cpu_init_tests)
+add_test(NAME stage206_17_early_cpu_init_tests COMMAND stage206_17_early_cpu_init_tests)
+
+add_executable(stage206_18_early_exception_handling_tests
+    tests/unit/stage206_18_early_exception_handling_tests.cpp
+)
+target_link_libraries(stage206_18_early_exception_handling_tests PRIVATE winios_core)
+winios_set_warnings(stage206_18_early_exception_handling_tests)
+add_test(NAME stage206_18_early_exception_handling_tests COMMAND stage206_18_early_exception_handling_tests)
+
+add_executable(stage206_19_kernel_initialization_boundary_tests
+    tests/unit/stage206_19_kernel_initialization_boundary_tests.cpp
+)
+target_link_libraries(stage206_19_kernel_initialization_boundary_tests PRIVATE winios_core)
+winios_set_warnings(stage206_19_kernel_initialization_boundary_tests)
+add_test(NAME stage206_19_kernel_initialization_boundary_tests COMMAND stage206_19_kernel_initialization_boundary_tests)
+
+add_executable(stage206_20_secondary_core_audit_tests
+    tests/unit/stage206_20_secondary_core_audit_tests.cpp
+)
+target_link_libraries(stage206_20_secondary_core_audit_tests PRIVATE winios_core)
+winios_set_warnings(stage206_20_secondary_core_audit_tests)
+add_test(NAME stage206_20_secondary_core_audit_tests COMMAND stage206_20_secondary_core_audit_tests)
+
+add_executable(stage206_21_kernel_synchronization_tests
+    tests/unit/stage206_21_kernel_synchronization_tests.cpp
+)
+target_link_libraries(stage206_21_kernel_synchronization_tests PRIVATE winios_core)
+winios_set_warnings(stage206_21_kernel_synchronization_tests)
+add_test(NAME stage206_21_kernel_synchronization_tests COMMAND stage206_21_kernel_synchronization_tests)
+
+add_executable(stage206_22_snapshot_replay_completeness_tests
+    tests/unit/stage206_22_snapshot_replay_completeness_tests.cpp
+)
+target_link_libraries(stage206_22_snapshot_replay_completeness_tests PRIVATE winios_core)
+winios_set_warnings(stage206_22_snapshot_replay_completeness_tests)
+add_test(NAME stage206_22_snapshot_replay_completeness_tests COMMAND stage206_22_snapshot_replay_completeness_tests)
+
+add_executable(stage206_23_adversarial_boot_tests
+    tests/unit/stage206_23_adversarial_boot_tests.cpp
+)
+target_link_libraries(stage206_23_adversarial_boot_tests PRIVATE winios_core)
+winios_set_warnings(stage206_23_adversarial_boot_tests)
+add_test(NAME stage206_23_adversarial_boot_tests COMMAND stage206_23_adversarial_boot_tests)
+
+# --- Campaign 208 Tests ---
+add_executable(stage208_5_instruction_provenance_tests
+    tests/unit/stage208_5_instruction_provenance_tests.cpp
+)
+target_link_libraries(stage208_5_instruction_provenance_tests PRIVATE winios_core)
+winios_set_warnings(stage208_5_instruction_provenance_tests)
+add_test(NAME stage208_5_instruction_provenance_tests COMMAND stage208_5_instruction_provenance_tests)
+
+add_executable(stage208_8_page_table_conformance_tests
+    tests/unit/stage208_8_page_table_conformance_tests.cpp
+)
+target_link_libraries(stage208_8_page_table_conformance_tests PRIVATE winios_core)
+winios_set_warnings(stage208_8_page_table_conformance_tests)
+add_test(NAME stage208_8_page_table_conformance_tests COMMAND stage208_8_page_table_conformance_tests)
+
+add_executable(stage208_9_real_page_table_walk_tests
+    tests/unit/stage208_9_real_page_table_walk_tests.cpp
+)
+target_link_libraries(stage208_9_real_page_table_walk_tests PRIVATE winios_core)
+winios_set_warnings(stage208_9_real_page_table_walk_tests)
+add_test(NAME stage208_9_real_page_table_walk_tests COMMAND stage208_9_real_page_table_walk_tests)
+
+add_executable(stage208_10_physical_page_allocator_tests
+    tests/unit/stage208_10_physical_page_allocator_tests.cpp
+)
+target_link_libraries(stage208_10_physical_page_allocator_tests PRIVATE winios_core)
+winios_set_warnings(stage208_10_physical_page_allocator_tests)
+add_test(NAME stage208_10_physical_page_allocator_tests COMMAND stage208_10_physical_page_allocator_tests)
+
+add_executable(stage208_11_bootstrap_vm_execution_tests
+    tests/unit/stage208_11_bootstrap_vm_execution_tests.cpp
+)
+target_link_libraries(stage208_11_bootstrap_vm_execution_tests PRIVATE winios_core)
+winios_set_warnings(stage208_11_bootstrap_vm_execution_tests)
+add_test(NAME stage208_11_bootstrap_vm_execution_tests COMMAND stage208_11_bootstrap_vm_execution_tests)
+
+add_executable(stage208_12_kernel_mapping_wx_tests
+    tests/unit/stage208_12_kernel_mapping_wx_tests.cpp
+)
+target_link_libraries(stage208_12_kernel_mapping_wx_tests PRIVATE winios_core)
+winios_set_warnings(stage208_12_kernel_mapping_wx_tests)
+add_test(NAME stage208_12_kernel_mapping_wx_tests COMMAND stage208_12_kernel_mapping_wx_tests)
+
+add_executable(stage208_13_translation_reg_tlb_tests
+    tests/unit/stage208_13_translation_reg_tlb_tests.cpp
+)
+target_link_libraries(stage208_13_translation_reg_tlb_tests PRIVATE winios_core)
+winios_set_warnings(stage208_13_translation_reg_tlb_tests)
+add_test(NAME stage208_13_translation_reg_tlb_tests COMMAND stage208_13_translation_reg_tlb_tests)
+
+add_executable(stage208_14_exception_mmu_fault_tests
+    tests/unit/stage208_14_exception_mmu_fault_tests.cpp
+)
+target_link_libraries(stage208_14_exception_mmu_fault_tests PRIVATE winios_core)
+winios_set_warnings(stage208_14_exception_mmu_fault_tests)
+add_test(NAME stage208_14_exception_mmu_fault_tests COMMAND stage208_14_exception_mmu_fault_tests)
+
+add_executable(stage208_15_aic2_conformance_tests
+    tests/unit/stage208_15_aic2_conformance_tests.cpp
+)
+target_link_libraries(stage208_15_aic2_conformance_tests PRIVATE winios_core)
+winios_set_warnings(stage208_15_aic2_conformance_tests)
+add_test(NAME stage208_15_aic2_conformance_tests COMMAND stage208_15_aic2_conformance_tests)
+
+add_executable(stage208_16_timer_interrupt_delivery_tests
+    tests/unit/stage208_16_timer_interrupt_delivery_tests.cpp
+)
+target_link_libraries(stage208_16_timer_interrupt_delivery_tests PRIVATE winios_core)
+winios_set_warnings(stage208_16_timer_interrupt_delivery_tests)
+add_test(NAME stage208_16_timer_interrupt_delivery_tests COMMAND stage208_16_timer_interrupt_delivery_tests)
+
+add_executable(stage208_17_secondary_core_truth_tests
+    tests/unit/stage208_17_secondary_core_truth_tests.cpp
+)
+target_link_libraries(stage208_17_secondary_core_truth_tests PRIVATE winios_core)
+winios_set_warnings(stage208_17_secondary_core_truth_tests)
+add_test(NAME stage208_17_secondary_core_truth_tests COMMAND stage208_17_secondary_core_truth_tests)
+
+add_executable(stage208_18_genuine_xnu_expansion_tests
+    tests/unit/stage208_18_genuine_xnu_expansion_tests.cpp
+)
+target_link_libraries(stage208_18_genuine_xnu_expansion_tests PRIVATE winios_core)
+winios_set_warnings(stage208_18_genuine_xnu_expansion_tests)
+add_test(NAME stage208_18_genuine_xnu_expansion_tests COMMAND stage208_18_genuine_xnu_expansion_tests)
+
+add_executable(stage208_19_kernel_init_state_machine_tests
+    tests/unit/stage208_19_kernel_init_state_machine_tests.cpp
+)
+target_link_libraries(stage208_19_kernel_init_state_machine_tests PRIVATE winios_core)
+winios_set_warnings(stage208_19_kernel_init_state_machine_tests)
+add_test(NAME stage208_19_kernel_init_state_machine_tests COMMAND stage208_19_kernel_init_state_machine_tests)
+
+add_executable(stage208_20_snapshot_replay_expansion_tests
+    tests/unit/stage208_20_snapshot_replay_expansion_tests.cpp
+)
+target_link_libraries(stage208_20_snapshot_replay_expansion_tests PRIVATE winios_core)
+winios_set_warnings(stage208_20_snapshot_replay_expansion_tests)
+add_test(NAME stage208_20_snapshot_replay_expansion_tests COMMAND stage208_20_snapshot_replay_expansion_tests)
+
+add_executable(stage208_21_adversarial_security_tests
+    tests/unit/stage208_21_adversarial_security_tests.cpp
+)
+target_link_libraries(stage208_21_adversarial_security_tests PRIVATE winios_core)
+winios_set_warnings(stage208_21_adversarial_security_tests)
+add_test(NAME stage208_21_adversarial_security_tests COMMAND stage208_21_adversarial_security_tests)
+
+add_executable(stage208_22_performance_instrumentation_tests
+    tests/unit/stage208_22_performance_instrumentation_tests.cpp
+)
+target_link_libraries(stage208_22_performance_instrumentation_tests PRIVATE winios_core)
+winios_set_warnings(stage208_22_performance_instrumentation_tests)
+add_test(NAME stage208_22_performance_instrumentation_tests COMMAND stage208_22_performance_instrumentation_tests)
+
+# -----------------------------------------------------------------------------
+# Campaign 209: Genuine XNU VM Initialization & Physical Page Management Tests
+# -----------------------------------------------------------------------------
+add_executable(stage209_2_aic2_physical_mapping_tests tests/unit/stage209_2_aic2_physical_mapping_tests.cpp)
+target_link_libraries(stage209_2_aic2_physical_mapping_tests PRIVATE winios_core)
+winios_set_warnings(stage209_2_aic2_physical_mapping_tests)
+add_test(NAME stage209_2_aic2_physical_mapping_tests COMMAND stage209_2_aic2_physical_mapping_tests)
+
+add_executable(stage209_3_physical_memory_consistency_tests tests/unit/stage209_3_physical_memory_consistency_tests.cpp)
+target_link_libraries(stage209_3_physical_memory_consistency_tests PRIVATE winios_core)
+winios_set_warnings(stage209_3_physical_memory_consistency_tests)
+add_test(NAME stage209_3_physical_memory_consistency_tests COMMAND stage209_3_physical_memory_consistency_tests)
+
+add_executable(stage209_5_provenance_audit_tests tests/unit/stage209_5_provenance_audit_tests.cpp)
+target_link_libraries(stage209_5_provenance_audit_tests PRIVATE winios_core)
+winios_set_warnings(stage209_5_provenance_audit_tests)
+add_test(NAME stage209_5_provenance_audit_tests COMMAND stage209_5_provenance_audit_tests)
+
+add_executable(stage209_6_physical_page_metadata_tests tests/unit/stage209_6_physical_page_metadata_tests.cpp)
+target_link_libraries(stage209_6_physical_page_metadata_tests PRIVATE winios_core)
+winios_set_warnings(stage209_6_physical_page_metadata_tests)
+add_test(NAME stage209_6_physical_page_metadata_tests COMMAND stage209_6_physical_page_metadata_tests)
+
+add_executable(stage209_7_page_allocator_correctness_tests tests/unit/stage209_7_page_allocator_correctness_tests.cpp)
+target_link_libraries(stage209_7_page_allocator_correctness_tests PRIVATE winios_core)
+winios_set_warnings(stage209_7_page_allocator_correctness_tests)
+add_test(NAME stage209_7_page_allocator_correctness_tests COMMAND stage209_7_page_allocator_correctness_tests)
+
+add_executable(stage209_8_page_metadata_init_execution_tests tests/unit/stage209_8_page_metadata_init_execution_tests.cpp)
+target_link_libraries(stage209_8_page_metadata_init_execution_tests PRIVATE winios_core)
+winios_set_warnings(stage209_8_page_metadata_init_execution_tests)
+add_test(NAME stage209_8_page_metadata_init_execution_tests COMMAND stage209_8_page_metadata_init_execution_tests)
+
+add_executable(stage209_9_kernel_va_map_tests tests/unit/stage209_9_kernel_va_map_tests.cpp)
+target_link_libraries(stage209_9_kernel_va_map_tests PRIVATE winios_core)
+winios_set_warnings(stage209_9_kernel_va_map_tests)
+add_test(NAME stage209_9_kernel_va_map_tests COMMAND stage209_9_kernel_va_map_tests)
+
+add_executable(stage209_10_kernel_mapping_services_tests tests/unit/stage209_10_kernel_mapping_services_tests.cpp)
+target_link_libraries(stage209_10_kernel_mapping_services_tests PRIVATE winios_core)
+winios_set_warnings(stage209_10_kernel_mapping_services_tests)
+add_test(NAME stage209_10_kernel_mapping_services_tests COMMAND stage209_10_kernel_mapping_services_tests)
+
+add_executable(stage209_11_wx_memory_isolation_tests tests/unit/stage209_11_wx_memory_isolation_tests.cpp)
+target_link_libraries(stage209_11_wx_memory_isolation_tests PRIVATE winios_core)
+winios_set_warnings(stage209_11_wx_memory_isolation_tests)
+add_test(NAME stage209_11_wx_memory_isolation_tests COMMAND stage209_11_wx_memory_isolation_tests)
+
+add_executable(stage209_12_tlb_lifecycle_tests tests/unit/stage209_12_tlb_lifecycle_tests.cpp)
+target_link_libraries(stage209_12_tlb_lifecycle_tests PRIVATE winios_core)
+winios_set_warnings(stage209_12_tlb_lifecycle_tests)
+add_test(NAME stage209_12_tlb_lifecycle_tests COMMAND stage209_12_tlb_lifecycle_tests)
+
+add_executable(stage209_16_vm_fault_integration_tests tests/unit/stage209_16_vm_fault_integration_tests.cpp)
+target_link_libraries(stage209_16_vm_fault_integration_tests PRIVATE winios_core)
+winios_set_warnings(stage209_16_vm_fault_integration_tests)
+add_test(NAME stage209_16_vm_fault_integration_tests COMMAND stage209_16_vm_fault_integration_tests)
+
+add_executable(stage209_18_genuine_xnu_vm_expansion_tests tests/unit/stage209_18_genuine_xnu_vm_expansion_tests.cpp)
+target_link_libraries(stage209_18_genuine_xnu_vm_expansion_tests PRIVATE winios_core)
+winios_set_warnings(stage209_18_genuine_xnu_vm_expansion_tests)
+add_test(NAME stage209_18_genuine_xnu_vm_expansion_tests COMMAND stage209_18_genuine_xnu_vm_expansion_tests)
+
+add_executable(stage209_19_kernel_init_state_machine_tests tests/unit/stage209_19_kernel_init_state_machine_tests.cpp)
+target_link_libraries(stage209_19_kernel_init_state_machine_tests PRIVATE winios_core)
+winios_set_warnings(stage209_19_kernel_init_state_machine_tests)
+add_test(NAME stage209_19_kernel_init_state_machine_tests COMMAND stage209_19_kernel_init_state_machine_tests)
+
+add_executable(stage209_20_smp_per_core_vm_tests tests/unit/stage209_20_smp_per_core_vm_tests.cpp)
+target_link_libraries(stage209_20_smp_per_core_vm_tests PRIVATE winios_core)
+winios_set_warnings(stage209_20_smp_per_core_vm_tests)
+add_test(NAME stage209_20_smp_per_core_vm_tests COMMAND stage209_20_smp_per_core_vm_tests)
+
+add_executable(stage209_21_snapshot_replay_tests tests/unit/stage209_21_snapshot_replay_tests.cpp)
+target_link_libraries(stage209_21_snapshot_replay_tests PRIVATE winios_core)
+winios_set_warnings(stage209_21_snapshot_replay_tests)
+add_test(NAME stage209_21_snapshot_replay_tests COMMAND stage209_21_snapshot_replay_tests)
+
+add_executable(stage209_22_adversarial_memory_tests tests/unit/stage209_22_adversarial_memory_tests.cpp)
+target_link_libraries(stage209_22_adversarial_memory_tests PRIVATE winios_core)
+winios_set_warnings(stage209_22_adversarial_memory_tests)
+add_test(NAME stage209_22_adversarial_memory_tests COMMAND stage209_22_adversarial_memory_tests)
+
+add_executable(stage209_23_performance_instrumentation_tests tests/unit/stage209_23_performance_instrumentation_tests.cpp)
+target_link_libraries(stage209_23_performance_instrumentation_tests PRIVATE winios_core)
+winios_set_warnings(stage209_23_performance_instrumentation_tests)
+add_test(NAME stage209_23_performance_instrumentation_tests COMMAND stage209_23_performance_instrumentation_tests)
+
+# Campaign 210: Genuine XNU Kernel Initialization, Thread Scheduling & Darwin Kernel Services
+add_executable(stage210_3_execution_boundary_tests tests/unit/stage210_3_execution_boundary_tests.cpp)
+target_link_libraries(stage210_3_execution_boundary_tests PRIVATE winios_core)
+winios_set_warnings(stage210_3_execution_boundary_tests)
+add_test(NAME stage210_3_execution_boundary_tests COMMAND stage210_3_execution_boundary_tests)
+
+add_executable(stage210_5_physical_page_metadata_tests tests/unit/stage210_5_physical_page_metadata_tests.cpp)
+target_link_libraries(stage210_5_physical_page_metadata_tests PRIVATE winios_core)
+winios_set_warnings(stage210_5_physical_page_metadata_tests)
+add_test(NAME stage210_5_physical_page_metadata_tests COMMAND stage210_5_physical_page_metadata_tests)
+
+add_executable(stage210_6_page_allocator_integration_tests tests/unit/stage210_6_page_allocator_integration_tests.cpp)
+target_link_libraries(stage210_6_page_allocator_integration_tests PRIVATE winios_core)
+winios_set_warnings(stage210_6_page_allocator_integration_tests)
+add_test(NAME stage210_6_page_allocator_integration_tests COMMAND stage210_6_page_allocator_integration_tests)
+
+add_executable(stage210_7_kernel_heap_tests tests/unit/stage210_7_kernel_heap_tests.cpp)
+target_link_libraries(stage210_7_kernel_heap_tests PRIVATE winios_core)
+winios_set_warnings(stage210_7_kernel_heap_tests)
+add_test(NAME stage210_7_kernel_heap_tests COMMAND stage210_7_kernel_heap_tests)
+
+add_executable(stage210_8_kernel_va_map_tests tests/unit/stage210_8_kernel_va_map_tests.cpp)
+target_link_libraries(stage210_8_kernel_va_map_tests PRIVATE winios_core)
+winios_set_warnings(stage210_8_kernel_va_map_tests)
+add_test(NAME stage210_8_kernel_va_map_tests COMMAND stage210_8_kernel_va_map_tests)
+
+add_executable(stage210_9_xnu_vm_map_tests tests/unit/stage210_9_xnu_vm_map_tests.cpp)
+target_link_libraries(stage210_9_xnu_vm_map_tests PRIVATE winios_core)
+winios_set_warnings(stage210_9_xnu_vm_map_tests)
+add_test(NAME stage210_9_xnu_vm_map_tests COMMAND stage210_9_xnu_vm_map_tests)
+
+add_executable(stage210_10_zone_allocator_tests tests/unit/stage210_10_zone_allocator_tests.cpp)
+target_link_libraries(stage210_10_zone_allocator_tests PRIVATE winios_core)
+winios_set_warnings(stage210_10_zone_allocator_tests)
+add_test(NAME stage210_10_zone_allocator_tests COMMAND stage210_10_zone_allocator_tests)
+
+add_executable(stage210_11_kernel_task_tests tests/unit/stage210_11_kernel_task_tests.cpp)
+target_link_libraries(stage210_11_kernel_task_tests PRIVATE winios_core)
+winios_set_warnings(stage210_11_kernel_task_tests)
+add_test(NAME stage210_11_kernel_task_tests COMMAND stage210_11_kernel_task_tests)
+
+add_executable(stage210_12_arm64_thread_context_tests tests/unit/stage210_12_arm64_thread_context_tests.cpp)
+target_link_libraries(stage210_12_arm64_thread_context_tests PRIVATE winios_core)
+winios_set_warnings(stage210_12_arm64_thread_context_tests)
+add_test(NAME stage210_12_arm64_thread_context_tests COMMAND stage210_12_arm64_thread_context_tests)
+
+add_executable(stage210_13_kernel_thread_lifecycle_tests tests/unit/stage210_13_kernel_thread_lifecycle_tests.cpp)
+target_link_libraries(stage210_13_kernel_thread_lifecycle_tests PRIVATE winios_core)
+winios_set_warnings(stage210_13_kernel_thread_lifecycle_tests)
+add_test(NAME stage210_13_kernel_thread_lifecycle_tests COMMAND stage210_13_kernel_thread_lifecycle_tests)
+
+add_executable(stage210_14_deterministic_scheduler_tests tests/unit/stage210_14_deterministic_scheduler_tests.cpp)
+target_link_libraries(stage210_14_deterministic_scheduler_tests PRIVATE winios_core)
+winios_set_warnings(stage210_14_deterministic_scheduler_tests)
+add_test(NAME stage210_14_deterministic_scheduler_tests COMMAND stage210_14_deterministic_scheduler_tests)
+
+add_executable(stage210_15_context_switch_tests tests/unit/stage210_15_context_switch_tests.cpp)
+target_link_libraries(stage210_15_context_switch_tests PRIVATE winios_core)
+winios_set_warnings(stage210_15_context_switch_tests)
+add_test(NAME stage210_15_context_switch_tests COMMAND stage210_15_context_switch_tests)
+
+add_executable(stage210_16_timer_preemption_tests tests/unit/stage210_16_timer_preemption_tests.cpp)
+target_link_libraries(stage210_16_timer_preemption_tests PRIVATE winios_core)
+winios_set_warnings(stage210_16_timer_preemption_tests)
+add_test(NAME stage210_16_timer_preemption_tests COMMAND stage210_16_timer_preemption_tests)
+
+add_executable(stage210_17_exception_interrupt_tests tests/unit/stage210_17_exception_interrupt_tests.cpp)
+target_link_libraries(stage210_17_exception_interrupt_tests PRIVATE winios_core)
+winios_set_warnings(stage210_17_exception_interrupt_tests)
+add_test(NAME stage210_17_exception_interrupt_tests COMMAND stage210_17_exception_interrupt_tests)
+
+add_executable(stage210_18_smp_kernel_init_tests tests/unit/stage210_18_smp_kernel_init_tests.cpp)
+target_link_libraries(stage210_18_smp_kernel_init_tests PRIVATE winios_core)
+winios_set_warnings(stage210_18_smp_kernel_init_tests)
+add_test(NAME stage210_18_smp_kernel_init_tests COMMAND stage210_18_smp_kernel_init_tests)
+
+add_executable(stage210_19_kernel_sync_tests tests/unit/stage210_19_kernel_sync_tests.cpp)
+target_link_libraries(stage210_19_kernel_sync_tests PRIVATE winios_core)
+winios_set_warnings(stage210_19_kernel_sync_tests)
+add_test(NAME stage210_19_kernel_sync_tests COMMAND stage210_19_kernel_sync_tests)
+
+add_executable(stage210_20_kernel_ipc_tests tests/unit/stage210_20_kernel_ipc_tests.cpp)
+target_link_libraries(stage210_20_kernel_ipc_tests PRIVATE winios_core)
+winios_set_warnings(stage210_20_kernel_ipc_tests)
+add_test(NAME stage210_20_kernel_ipc_tests COMMAND stage210_20_kernel_ipc_tests)
+
+add_executable(stage210_21_snapshot_replay_tests tests/unit/stage210_21_snapshot_replay_tests.cpp)
+target_link_libraries(stage210_21_snapshot_replay_tests PRIVATE winios_core)
+winios_set_warnings(stage210_21_snapshot_replay_tests)
+add_test(NAME stage210_21_snapshot_replay_tests COMMAND stage210_21_snapshot_replay_tests)
+
+add_executable(stage210_22_adversarial_security_tests tests/unit/stage210_22_adversarial_security_tests.cpp)
+target_link_libraries(stage210_22_adversarial_security_tests PRIVATE winios_core)
+winios_set_warnings(stage210_22_adversarial_security_tests)
+add_test(NAME stage210_22_adversarial_security_tests COMMAND stage210_22_adversarial_security_tests)
+
+add_executable(stage210_23_userspace_handoff_readiness_tests tests/unit/stage210_23_userspace_handoff_readiness_tests.cpp)
+target_link_libraries(stage210_23_userspace_handoff_readiness_tests PRIVATE winios_core)
+winios_set_warnings(stage210_23_userspace_handoff_readiness_tests)
+add_test(NAME stage210_23_userspace_handoff_readiness_tests COMMAND stage210_23_userspace_handoff_readiness_tests)
+
+# -----------------------------------------------------------------------------
+# Campaign 211: BSD Process Initialization, Mach IPC & Userspace Mach-O Execution
+# -----------------------------------------------------------------------------
+
+add_executable(stage211_2_context_preservation_tests tests/unit/stage211_2_context_preservation_tests.cpp)
+target_link_libraries(stage211_2_context_preservation_tests PRIVATE winios_core)
+winios_set_warnings(stage211_2_context_preservation_tests)
+add_test(NAME stage211_2_context_preservation_tests COMMAND stage211_2_context_preservation_tests)
+
+add_executable(stage211_3_el0_privilege_tests tests/unit/stage211_3_el0_privilege_tests.cpp)
+target_link_libraries(stage211_3_el0_privilege_tests PRIVATE winios_core)
+winios_set_warnings(stage211_3_el0_privilege_tests)
+add_test(NAME stage211_3_el0_privilege_tests COMMAND stage211_3_el0_privilege_tests)
+
+add_executable(stage211_5_bsd_process_tests tests/unit/stage211_5_bsd_process_tests.cpp)
+target_link_libraries(stage211_5_bsd_process_tests PRIVATE winios_core)
+winios_set_warnings(stage211_5_bsd_process_tests)
+add_test(NAME stage211_5_bsd_process_tests COMMAND stage211_5_bsd_process_tests)
+
+add_executable(stage211_7_user_address_space_tests tests/unit/stage211_7_user_address_space_tests.cpp)
+target_link_libraries(stage211_7_user_address_space_tests PRIVATE winios_core)
+winios_set_warnings(stage211_7_user_address_space_tests)
+add_test(NAME stage211_7_user_address_space_tests COMMAND stage211_7_user_address_space_tests)
+
+add_executable(stage211_9_macho_user_loader_tests tests/unit/stage211_9_macho_user_loader_tests.cpp)
+target_link_libraries(stage211_9_macho_user_loader_tests PRIVATE winios_core)
+winios_set_warnings(stage211_9_macho_user_loader_tests)
+add_test(NAME stage211_9_macho_user_loader_tests COMMAND stage211_9_macho_user_loader_tests)
+
+add_executable(stage211_11_user_stack_tests tests/unit/stage211_11_user_stack_tests.cpp)
+target_link_libraries(stage211_11_user_stack_tests PRIVATE winios_core)
+winios_set_warnings(stage211_11_user_stack_tests)
+add_test(NAME stage211_11_user_stack_tests COMMAND stage211_11_user_stack_tests)
+
+add_executable(stage211_13_first_el0_execution_tests tests/unit/stage211_13_first_el0_execution_tests.cpp)
+target_link_libraries(stage211_13_first_el0_execution_tests PRIVATE winios_core)
+winios_set_warnings(stage211_13_first_el0_execution_tests)
+add_test(NAME stage211_13_first_el0_execution_tests COMMAND stage211_13_first_el0_execution_tests)
+
+add_executable(stage211_15_essential_syscalls_tests tests/unit/stage211_15_essential_syscalls_tests.cpp)
+target_link_libraries(stage211_15_essential_syscalls_tests PRIVATE winios_core)
+winios_set_warnings(stage211_15_essential_syscalls_tests)
+add_test(NAME stage211_15_essential_syscalls_tests COMMAND stage211_15_essential_syscalls_tests)
+
+add_executable(stage211_17_mach_ipc_expansion_tests tests/unit/stage211_17_mach_ipc_expansion_tests.cpp)
+target_link_libraries(stage211_17_mach_ipc_expansion_tests PRIVATE winios_core)
+winios_set_warnings(stage211_17_mach_ipc_expansion_tests)
+add_test(NAME stage211_17_mach_ipc_expansion_tests COMMAND stage211_17_mach_ipc_expansion_tests)
+
+add_executable(stage211_20_minimal_init_process_tests tests/unit/stage211_20_minimal_init_process_tests.cpp)
+target_link_libraries(stage211_20_minimal_init_process_tests PRIVATE winios_core)
+winios_set_warnings(stage211_20_minimal_init_process_tests)
+add_test(NAME stage211_20_minimal_init_process_tests COMMAND stage211_20_minimal_init_process_tests)
+
+add_executable(stage211_21_first_userspace_integration_tests tests/unit/stage211_21_first_userspace_integration_tests.cpp)
+target_link_libraries(stage211_21_first_userspace_integration_tests PRIVATE winios_core)
+winios_set_warnings(stage211_21_first_userspace_integration_tests)
+add_test(NAME stage211_21_first_userspace_integration_tests COMMAND stage211_21_first_userspace_integration_tests)
+
+add_executable(stage211_22_adversarial_userspace_security_tests tests/unit/stage211_22_adversarial_userspace_security_tests.cpp)
+target_link_libraries(stage211_22_adversarial_userspace_security_tests PRIVATE winios_core)
+winios_set_warnings(stage211_22_adversarial_userspace_security_tests)
+add_test(NAME stage211_22_adversarial_userspace_security_tests COMMAND stage211_22_adversarial_userspace_security_tests)
+
+add_executable(stage211_23_snapshot_replay_tests tests/unit/stage211_23_snapshot_replay_tests.cpp)
+target_link_libraries(stage211_23_snapshot_replay_tests PRIVATE winios_core)
+winios_set_warnings(stage211_23_snapshot_replay_tests)
+add_test(NAME stage211_23_snapshot_replay_tests COMMAND stage211_23_snapshot_replay_tests)
+
+# Campaign 212 Tests
+add_executable(stage212_2_syscall_abi_conformance_tests tests/unit/stage212_2_syscall_abi_conformance_tests.cpp)
+target_link_libraries(stage212_2_syscall_abi_conformance_tests PRIVATE winios_core)
+winios_set_warnings(stage212_2_syscall_abi_conformance_tests)
+add_test(NAME stage212_2_syscall_abi_conformance_tests COMMAND stage212_2_syscall_abi_conformance_tests)
+
+add_executable(stage212_3_process_lifecycle_tests tests/unit/stage212_3_process_lifecycle_tests.cpp)
+target_link_libraries(stage212_3_process_lifecycle_tests PRIVATE winios_core)
+winios_set_warnings(stage212_3_process_lifecycle_tests)
+add_test(NAME stage212_3_process_lifecycle_tests COMMAND stage212_3_process_lifecycle_tests)
+
+add_executable(stage212_4_process_spawn_tests tests/unit/stage212_4_process_spawn_tests.cpp)
+target_link_libraries(stage212_4_process_spawn_tests PRIVATE winios_core)
+winios_set_warnings(stage212_4_process_spawn_tests)
+add_test(NAME stage212_4_process_spawn_tests COMMAND stage212_4_process_spawn_tests)
+
+add_executable(stage212_5_wait_reap_tests tests/unit/stage212_5_wait_reap_tests.cpp)
+target_link_libraries(stage212_5_wait_reap_tests PRIVATE winios_core)
+winios_set_warnings(stage212_5_wait_reap_tests)
+add_test(NAME stage212_5_wait_reap_tests COMMAND stage212_5_wait_reap_tests)
+
+add_executable(stage212_7_dependency_graph_tests tests/unit/stage212_7_dependency_graph_tests.cpp)
+target_link_libraries(stage212_7_dependency_graph_tests PRIVATE winios_core)
+winios_set_warnings(stage212_7_dependency_graph_tests)
+add_test(NAME stage212_7_dependency_graph_tests COMMAND stage212_7_dependency_graph_tests)
+
+add_executable(stage212_8_dynamic_loader_tests tests/unit/stage212_8_dynamic_loader_tests.cpp)
+target_link_libraries(stage212_8_dynamic_loader_tests PRIVATE winios_core)
+winios_set_warnings(stage212_8_dynamic_loader_tests)
+add_test(NAME stage212_8_dynamic_loader_tests COMMAND stage212_8_dynamic_loader_tests)
+
+add_executable(stage212_9_relocation_tests tests/unit/stage212_9_relocation_tests.cpp)
+target_link_libraries(stage212_9_relocation_tests PRIVATE winios_core)
+winios_set_warnings(stage212_9_relocation_tests)
+add_test(NAME stage212_9_relocation_tests COMMAND stage212_9_relocation_tests)
+
+add_executable(stage212_10_runtime_library_tests tests/unit/stage212_10_runtime_library_tests.cpp)
+target_link_libraries(stage212_10_runtime_library_tests PRIVATE winios_core)
+winios_set_warnings(stage212_10_runtime_library_tests)
+add_test(NAME stage212_10_runtime_library_tests COMMAND stage212_10_runtime_library_tests)
+
+add_executable(stage212_11_dynamic_startup_tests tests/unit/stage212_11_dynamic_startup_tests.cpp)
+target_link_libraries(stage212_11_dynamic_startup_tests PRIVATE winios_core)
+winios_set_warnings(stage212_11_dynamic_startup_tests)
+add_test(NAME stage212_11_dynamic_startup_tests COMMAND stage212_11_dynamic_startup_tests)
+
+add_executable(stage212_12_vfs_tests tests/unit/stage212_12_vfs_tests.cpp)
+target_link_libraries(stage212_12_vfs_tests PRIVATE winios_core)
+winios_set_warnings(stage212_12_vfs_tests)
+add_test(NAME stage212_12_vfs_tests COMMAND stage212_12_vfs_tests)
+
+add_executable(stage212_13_file_ops_tests tests/unit/stage212_13_file_ops_tests.cpp)
+target_link_libraries(stage212_13_file_ops_tests PRIVATE winios_core)
+winios_set_warnings(stage212_13_file_ops_tests)
+add_test(NAME stage212_13_file_ops_tests COMMAND stage212_13_file_ops_tests)
+
+add_executable(stage212_14_pipe_tests tests/unit/stage212_14_pipe_tests.cpp)
+target_link_libraries(stage212_14_pipe_tests PRIVATE winios_core)
+winios_set_warnings(stage212_14_pipe_tests)
+add_test(NAME stage212_14_pipe_tests COMMAND stage212_14_pipe_tests)
+
+add_executable(stage212_15_bootstrap_registry_tests tests/unit/stage212_15_bootstrap_registry_tests.cpp)
+target_link_libraries(stage212_15_bootstrap_registry_tests PRIVATE winios_core)
+winios_set_warnings(stage212_15_bootstrap_registry_tests)
+add_test(NAME stage212_15_bootstrap_registry_tests COMMAND stage212_15_bootstrap_registry_tests)
+
+add_executable(stage212_16_mach_ipc_tests tests/unit/stage212_16_mach_ipc_tests.cpp)
+target_link_libraries(stage212_16_mach_ipc_tests PRIVATE winios_core)
+winios_set_warnings(stage212_16_mach_ipc_tests)
+add_test(NAME stage212_16_mach_ipc_tests COMMAND stage212_16_mach_ipc_tests)
+
+add_executable(stage212_17_init_coordinator_tests tests/unit/stage212_17_init_coordinator_tests.cpp)
+target_link_libraries(stage212_17_init_coordinator_tests PRIVATE winios_core)
+winios_set_warnings(stage212_17_init_coordinator_tests)
+add_test(NAME stage212_17_init_coordinator_tests COMMAND stage212_17_init_coordinator_tests)
+
+add_executable(stage212_18_multi_process_scheduler_tests tests/unit/stage212_18_multi_process_scheduler_tests.cpp)
+target_link_libraries(stage212_18_multi_process_scheduler_tests PRIVATE winios_core)
+winios_set_warnings(stage212_18_multi_process_scheduler_tests)
+add_test(NAME stage212_18_multi_process_scheduler_tests COMMAND stage212_18_multi_process_scheduler_tests)
+
+add_executable(stage212_19_workload_assembly_tests tests/unit/stage212_19_workload_assembly_tests.cpp)
+target_link_libraries(stage212_19_workload_assembly_tests PRIVATE winios_core)
+winios_set_warnings(stage212_19_workload_assembly_tests)
+add_test(NAME stage212_19_workload_assembly_tests COMMAND stage212_19_workload_assembly_tests)
+
+add_executable(stage212_20_multi_process_e2e_tests tests/unit/stage212_20_multi_process_e2e_tests.cpp)
+target_link_libraries(stage212_20_multi_process_e2e_tests PRIVATE winios_core)
+winios_set_warnings(stage212_20_multi_process_e2e_tests)
+add_test(NAME stage212_20_multi_process_e2e_tests COMMAND stage212_20_multi_process_e2e_tests)
+
+add_executable(stage212_21_snapshot_replay_tests tests/unit/stage212_21_snapshot_replay_tests.cpp)
+target_link_libraries(stage212_21_snapshot_replay_tests PRIVATE winios_core)
+winios_set_warnings(stage212_21_snapshot_replay_tests)
+add_test(NAME stage212_21_snapshot_replay_tests COMMAND stage212_21_snapshot_replay_tests)
+
+add_executable(stage212_22_adversarial_security_tests tests/unit/stage212_22_adversarial_security_tests.cpp)
+target_link_libraries(stage212_22_adversarial_security_tests PRIVATE winios_core)
+winios_set_warnings(stage212_22_adversarial_security_tests)
+add_test(NAME stage212_22_adversarial_security_tests COMMAND stage212_22_adversarial_security_tests)
+
+# ============================================================================
+# Campaign 213 Test Suites
+# ============================================================================
+add_executable(stage213_2_virtual_display_tests tests/unit/stage213_2_virtual_display_tests.cpp)
+target_link_libraries(stage213_2_virtual_display_tests PRIVATE winios_core)
+winios_set_warnings(stage213_2_virtual_display_tests)
+add_test(NAME stage213_2_virtual_display_tests COMMAND stage213_2_virtual_display_tests)
+
+add_executable(stage213_3_framebuffer_memory_tests tests/unit/stage213_3_framebuffer_memory_tests.cpp)
+target_link_libraries(stage213_3_framebuffer_memory_tests PRIVATE winios_core)
+winios_set_warnings(stage213_3_framebuffer_memory_tests)
+add_test(NAME stage213_3_framebuffer_memory_tests COMMAND stage213_3_framebuffer_memory_tests)
+
+add_executable(stage213_4_raster_primitives_tests tests/unit/stage213_4_raster_primitives_tests.cpp)
+target_link_libraries(stage213_4_raster_primitives_tests PRIVATE winios_core)
+winios_set_warnings(stage213_4_raster_primitives_tests)
+add_test(NAME stage213_4_raster_primitives_tests COMMAND stage213_4_raster_primitives_tests)
+
+add_executable(stage213_5_display_surface_tests tests/unit/stage213_5_display_surface_tests.cpp)
+target_link_libraries(stage213_5_display_surface_tests PRIVATE winios_core)
+winios_set_warnings(stage213_5_display_surface_tests)
+add_test(NAME stage213_5_display_surface_tests COMMAND stage213_5_display_surface_tests)
+
+add_executable(stage213_6_resource_accounting_tests tests/unit/stage213_6_resource_accounting_tests.cpp)
+target_link_libraries(stage213_6_resource_accounting_tests PRIVATE winios_core)
+winios_set_warnings(stage213_6_resource_accounting_tests)
+add_test(NAME stage213_6_resource_accounting_tests COMMAND stage213_6_resource_accounting_tests)
+
+add_executable(stage213_7_window_manager_tests tests/unit/stage213_7_window_manager_tests.cpp)
+target_link_libraries(stage213_7_window_manager_tests PRIVATE winios_core)
+winios_set_warnings(stage213_7_window_manager_tests)
+add_test(NAME stage213_7_window_manager_tests COMMAND stage213_7_window_manager_tests)
+
+add_executable(stage213_8_compositor_tests tests/unit/stage213_8_compositor_tests.cpp)
+target_link_libraries(stage213_8_compositor_tests PRIVATE winios_core)
+winios_set_warnings(stage213_8_compositor_tests)
+add_test(NAME stage213_8_compositor_tests COMMAND stage213_8_compositor_tests)
+
+add_executable(stage213_9_damage_tracking_tests tests/unit/stage213_9_damage_tracking_tests.cpp)
+target_link_libraries(stage213_9_damage_tracking_tests PRIVATE winios_core)
+winios_set_warnings(stage213_9_damage_tracking_tests)
+add_test(NAME stage213_9_damage_tracking_tests COMMAND stage213_9_damage_tracking_tests)
+
+add_executable(stage213_10_frame_scheduler_tests tests/unit/stage213_10_frame_scheduler_tests.cpp)
+target_link_libraries(stage213_10_frame_scheduler_tests PRIVATE winios_core)
+winios_set_warnings(stage213_10_frame_scheduler_tests)
+add_test(NAME stage213_10_frame_scheduler_tests COMMAND stage213_10_frame_scheduler_tests)
+
+add_executable(stage213_11_host_presentation_tests tests/unit/stage213_11_host_presentation_tests.cpp)
+target_link_libraries(stage213_11_host_presentation_tests PRIVATE winios_core)
+winios_set_warnings(stage213_11_host_presentation_tests)
+add_test(NAME stage213_11_host_presentation_tests COMMAND stage213_11_host_presentation_tests)
+
+add_executable(stage213_13_input_device_tests tests/unit/stage213_13_input_device_tests.cpp)
+target_link_libraries(stage213_13_input_device_tests PRIVATE winios_core)
+winios_set_warnings(stage213_13_input_device_tests)
+add_test(NAME stage213_13_input_device_tests COMMAND stage213_13_input_device_tests)
+
+add_executable(stage213_14_touch_queue_tests tests/unit/stage213_14_touch_queue_tests.cpp)
+target_link_libraries(stage213_14_touch_queue_tests PRIVATE winios_core)
+winios_set_warnings(stage213_14_touch_queue_tests)
+add_test(NAME stage213_14_touch_queue_tests COMMAND stage213_14_touch_queue_tests)
+
+add_executable(stage213_15_input_translation_tests tests/unit/stage213_15_input_translation_tests.cpp)
+target_link_libraries(stage213_15_input_translation_tests PRIVATE winios_core)
+winios_set_warnings(stage213_15_input_translation_tests)
+add_test(NAME stage213_15_input_translation_tests COMMAND stage213_15_input_translation_tests)
+
+add_executable(stage213_16_guest_input_api_tests tests/unit/stage213_16_guest_input_api_tests.cpp)
+target_link_libraries(stage213_16_guest_input_api_tests PRIVATE winios_core)
+winios_set_warnings(stage213_16_guest_input_api_tests)
+add_test(NAME stage213_16_guest_input_api_tests COMMAND stage213_16_guest_input_api_tests)
+
+add_executable(stage213_18_display_syscalls_tests tests/unit/stage213_18_display_syscalls_tests.cpp)
+target_link_libraries(stage213_18_display_syscalls_tests PRIVATE winios_core)
+winios_set_warnings(stage213_18_display_syscalls_tests)
+add_test(NAME stage213_18_display_syscalls_tests COMMAND stage213_18_display_syscalls_tests)
+
+add_executable(stage213_19_guest_ui_lib_tests tests/unit/stage213_19_guest_ui_lib_tests.cpp)
+target_link_libraries(stage213_19_guest_ui_lib_tests PRIVATE winios_core)
+winios_set_warnings(stage213_19_guest_ui_lib_tests)
+add_test(NAME stage213_19_guest_ui_lib_tests COMMAND stage213_19_guest_ui_lib_tests)
+
+add_executable(stage213_20_guest_shell_tests tests/unit/stage213_20_guest_shell_tests.cpp)
+target_link_libraries(stage213_20_guest_shell_tests PRIVATE winios_core)
+winios_set_warnings(stage213_20_guest_shell_tests)
+add_test(NAME stage213_20_guest_shell_tests COMMAND stage213_20_guest_shell_tests)
+
+add_executable(stage213_21_interactive_apps_tests tests/unit/stage213_21_interactive_apps_tests.cpp)
+target_link_libraries(stage213_21_interactive_apps_tests PRIVATE winios_core)
+winios_set_warnings(stage213_21_interactive_apps_tests)
+add_test(NAME stage213_21_interactive_apps_tests COMMAND stage213_21_interactive_apps_tests)
+
+add_executable(stage213_22_adversarial_security_tests tests/unit/stage213_22_adversarial_security_tests.cpp)
+target_link_libraries(stage213_22_adversarial_security_tests PRIVATE winios_core)
+winios_set_warnings(stage213_22_adversarial_security_tests)
+add_test(NAME stage213_22_adversarial_security_tests COMMAND stage213_22_adversarial_security_tests)
+
+add_executable(stage213_23_interactive_e2e_tests tests/unit/stage213_23_interactive_e2e_tests.cpp)
+target_link_libraries(stage213_23_interactive_e2e_tests PRIVATE winios_core)
+winios_set_warnings(stage213_23_interactive_e2e_tests)
+add_test(NAME stage213_23_interactive_e2e_tests COMMAND stage213_23_interactive_e2e_tests)
+
+# ==============================================================================
+# Campaign 214 Tests
+# ==============================================================================
+add_executable(stage214_2_trace_correlation_tests tests/unit/stage214_2_trace_correlation_tests.cpp)
+target_link_libraries(stage214_2_trace_correlation_tests PRIVATE winios_core)
+winios_set_warnings(stage214_2_trace_correlation_tests)
+add_test(NAME stage214_2_trace_correlation_tests COMMAND stage214_2_trace_correlation_tests)
+
+add_executable(stage214_3_presentation_modes_tests tests/unit/stage214_3_presentation_modes_tests.cpp)
+target_link_libraries(stage214_3_presentation_modes_tests PRIVATE winios_core)
+winios_set_warnings(stage214_3_presentation_modes_tests)
+add_test(NAME stage214_3_presentation_modes_tests COMMAND stage214_3_presentation_modes_tests)
+
+add_executable(stage214_4_frame_accounting_tests tests/unit/stage214_4_frame_accounting_tests.cpp)
+target_link_libraries(stage214_4_frame_accounting_tests PRIVATE winios_core)
+winios_set_warnings(stage214_4_frame_accounting_tests)
+add_test(NAME stage214_4_frame_accounting_tests COMMAND stage214_4_frame_accounting_tests)
+
+add_executable(stage214_5_abi_boundary_tests tests/unit/stage214_5_abi_boundary_tests.cpp)
+target_link_libraries(stage214_5_abi_boundary_tests PRIVATE winios_core)
+winios_set_warnings(stage214_5_abi_boundary_tests)
+add_test(NAME stage214_5_abi_boundary_tests COMMAND stage214_5_abi_boundary_tests)
+
+add_executable(stage214_7_view_hierarchy_tests tests/unit/stage214_7_view_hierarchy_tests.cpp)
+target_link_libraries(stage214_7_view_hierarchy_tests PRIVATE winios_core)
+winios_set_warnings(stage214_7_view_hierarchy_tests)
+add_test(NAME stage214_7_view_hierarchy_tests COMMAND stage214_7_view_hierarchy_tests)
+
+add_executable(stage214_8_layout_engine_tests tests/unit/stage214_8_layout_engine_tests.cpp)
+target_link_libraries(stage214_8_layout_engine_tests PRIVATE winios_core)
+winios_set_warnings(stage214_8_layout_engine_tests)
+add_test(NAME stage214_8_layout_engine_tests COMMAND stage214_8_layout_engine_tests)
+
+add_executable(stage214_9_text_rendering_tests tests/unit/stage214_9_text_rendering_tests.cpp)
+target_link_libraries(stage214_9_text_rendering_tests PRIVATE winios_core)
+winios_set_warnings(stage214_9_text_rendering_tests)
+add_test(NAME stage214_9_text_rendering_tests COMMAND stage214_9_text_rendering_tests)
+
+add_executable(stage214_10_controls_tests tests/unit/stage214_10_controls_tests.cpp)
+target_link_libraries(stage214_10_controls_tests PRIVATE winios_core)
+winios_set_warnings(stage214_10_controls_tests)
+add_test(NAME stage214_10_controls_tests COMMAND stage214_10_controls_tests)
+
+add_executable(stage214_11_rendering_invalidation_tests tests/unit/stage214_11_rendering_invalidation_tests.cpp)
+target_link_libraries(stage214_11_rendering_invalidation_tests PRIVATE winios_core)
+winios_set_warnings(stage214_11_rendering_invalidation_tests)
+add_test(NAME stage214_11_rendering_invalidation_tests COMMAND stage214_11_rendering_invalidation_tests)
+
+add_executable(stage214_12_theme_resource_tests tests/unit/stage214_12_theme_resource_tests.cpp)
+target_link_libraries(stage214_12_theme_resource_tests PRIVATE winios_core)
+winios_set_warnings(stage214_12_theme_resource_tests)
+add_test(NAME stage214_12_theme_resource_tests COMMAND stage214_12_theme_resource_tests)
+
+add_executable(stage214_13_event_loop_tests tests/unit/stage214_13_event_loop_tests.cpp)
+target_link_libraries(stage214_13_event_loop_tests PRIVATE winios_core)
+winios_set_warnings(stage214_13_event_loop_tests)
+add_test(NAME stage214_13_event_loop_tests COMMAND stage214_13_event_loop_tests)
+
+add_executable(stage214_14_gesture_tests tests/unit/stage214_14_gesture_tests.cpp)
+target_link_libraries(stage214_14_gesture_tests PRIVATE winios_core)
+winios_set_warnings(stage214_14_gesture_tests)
+add_test(NAME stage214_14_gesture_tests COMMAND stage214_14_gesture_tests)
+
+add_executable(stage214_15_focus_capture_tests tests/unit/stage214_15_focus_capture_tests.cpp)
+target_link_libraries(stage214_15_focus_capture_tests PRIVATE winios_core)
+winios_set_warnings(stage214_15_focus_capture_tests)
+add_test(NAME stage214_15_focus_capture_tests COMMAND stage214_15_focus_capture_tests)
+
+add_executable(stage214_16_lifecycle_tests tests/unit/stage214_16_lifecycle_tests.cpp)
+target_link_libraries(stage214_16_lifecycle_tests PRIVATE winios_core)
+winios_set_warnings(stage214_16_lifecycle_tests)
+add_test(NAME stage214_16_lifecycle_tests COMMAND stage214_16_lifecycle_tests)
+
+add_executable(stage214_17_launch_reliability_tests tests/unit/stage214_17_launch_reliability_tests.cpp)
+target_link_libraries(stage214_17_launch_reliability_tests PRIVATE winios_core)
+winios_set_warnings(stage214_17_launch_reliability_tests)
+add_test(NAME stage214_17_launch_reliability_tests COMMAND stage214_17_launch_reliability_tests)
+
+add_executable(stage214_18_package_manifest_tests tests/unit/stage214_18_package_manifest_tests.cpp)
+target_link_libraries(stage214_18_package_manifest_tests PRIVATE winios_core)
+winios_set_warnings(stage214_18_package_manifest_tests)
+add_test(NAME stage214_18_package_manifest_tests COMMAND stage214_18_package_manifest_tests)
+
+add_executable(stage214_19_app_preferences_tests tests/unit/stage214_19_app_preferences_tests.cpp)
+target_link_libraries(stage214_19_app_preferences_tests PRIVATE winios_core)
+winios_set_warnings(stage214_19_app_preferences_tests)
+add_test(NAME stage214_19_app_preferences_tests COMMAND stage214_19_app_preferences_tests)
+
+add_executable(stage214_20_counter_app_tests tests/unit/stage214_20_counter_app_tests.cpp)
+target_link_libraries(stage214_20_counter_app_tests PRIVATE winios_core)
+winios_set_warnings(stage214_20_counter_app_tests)
+add_test(NAME stage214_20_counter_app_tests COMMAND stage214_20_counter_app_tests)
+
+add_executable(stage214_21_notes_app_tests tests/unit/stage214_21_notes_app_tests.cpp)
+target_link_libraries(stage214_21_notes_app_tests PRIVATE winios_core)
+winios_set_warnings(stage214_21_notes_app_tests)
+add_test(NAME stage214_21_notes_app_tests COMMAND stage214_21_notes_app_tests)
+
+add_executable(stage214_22_adversarial_security_tests tests/unit/stage214_22_adversarial_security_tests.cpp)
+target_link_libraries(stage214_22_adversarial_security_tests PRIVATE winios_core)
+winios_set_warnings(stage214_22_adversarial_security_tests)
+add_test(NAME stage214_22_adversarial_security_tests COMMAND stage214_22_adversarial_security_tests)
+
+add_executable(stage214_23_desktop_e2e_tests tests/unit/stage214_23_desktop_e2e_tests.cpp)
+target_link_libraries(stage214_23_desktop_e2e_tests PRIVATE winios_core)
+winios_set_warnings(stage214_23_desktop_e2e_tests)
+add_test(NAME stage214_23_desktop_e2e_tests COMMAND stage214_23_desktop_e2e_tests)
+
+add_executable(stage215_2_execution_provenance_tests tests/unit/stage215_2_execution_provenance_tests.cpp)
+target_link_libraries(stage215_2_execution_provenance_tests PRIVATE winios_core)
+winios_set_warnings(stage215_2_execution_provenance_tests)
+add_test(NAME stage215_2_execution_provenance_tests COMMAND stage215_2_execution_provenance_tests)
+
+add_executable(stage215_3_abi_hardening_tests tests/unit/stage215_3_abi_hardening_tests.cpp)
+target_link_libraries(stage215_3_abi_hardening_tests PRIVATE winios_core)
+winios_set_warnings(stage215_3_abi_hardening_tests)
+add_test(NAME stage215_3_abi_hardening_tests COMMAND stage215_3_abi_hardening_tests)
+
+add_executable(stage215_4_memory_validator_tests tests/unit/stage215_4_memory_validator_tests.cpp)
+target_link_libraries(stage215_4_memory_validator_tests PRIVATE winios_core)
+winios_set_warnings(stage215_4_memory_validator_tests)
+add_test(NAME stage215_4_memory_validator_tests COMMAND stage215_4_memory_validator_tests)
+
+add_executable(stage215_5_desktop_capture_tests tests/unit/stage215_5_desktop_capture_tests.cpp)
+target_link_libraries(stage215_5_desktop_capture_tests PRIVATE winios_core)
+winios_set_warnings(stage215_5_desktop_capture_tests)
+add_test(NAME stage215_5_desktop_capture_tests COMMAND stage215_5_desktop_capture_tests)
+
+add_executable(stage215_6_display_lifecycle_tests tests/unit/stage215_6_display_lifecycle_tests.cpp)
+target_link_libraries(stage215_6_display_lifecycle_tests PRIVATE winios_core)
+winios_set_warnings(stage215_6_display_lifecycle_tests)
+add_test(NAME stage215_6_display_lifecycle_tests COMMAND stage215_6_display_lifecycle_tests)
+
+add_executable(stage215_11_touch_gesture_tests tests/unit/stage215_11_touch_gesture_tests.cpp)
+target_link_libraries(stage215_11_touch_gesture_tests PRIVATE winios_core)
+winios_set_warnings(stage215_11_touch_gesture_tests)
+add_test(NAME stage215_11_touch_gesture_tests COMMAND stage215_11_touch_gesture_tests)
+
+add_executable(stage215_12_isolated_storage_tests tests/unit/stage215_12_isolated_storage_tests.cpp)
+target_link_libraries(stage215_12_isolated_storage_tests PRIVATE winios_core)
+winios_set_warnings(stage215_12_isolated_storage_tests)
+add_test(NAME stage215_12_isolated_storage_tests COMMAND stage215_12_isolated_storage_tests)
+
+add_executable(stage215_15_package_installer_tests tests/unit/stage215_15_package_installer_tests.cpp)
+target_link_libraries(stage215_15_package_installer_tests PRIVATE winios_core)
+winios_set_warnings(stage215_15_package_installer_tests)
+add_test(NAME stage215_15_package_installer_tests COMMAND stage215_15_package_installer_tests)
+
+add_executable(stage215_17_capability_clipboard_tests tests/unit/stage215_17_capability_clipboard_tests.cpp)
+target_link_libraries(stage215_17_capability_clipboard_tests PRIVATE winios_core)
+winios_set_warnings(stage215_17_capability_clipboard_tests)
+add_test(NAME stage215_17_capability_clipboard_tests COMMAND stage215_17_capability_clipboard_tests)
+
+add_executable(stage215_21_sample_apps_tests tests/unit/stage215_21_sample_apps_tests.cpp)
+target_link_libraries(stage215_21_sample_apps_tests PRIVATE winios_core)
+winios_set_warnings(stage215_21_sample_apps_tests)
+add_test(NAME stage215_21_sample_apps_tests COMMAND stage215_21_sample_apps_tests)
+
+add_executable(stage215_22_security_fuzzing_tests tests/unit/stage215_22_security_fuzzing_tests.cpp)
+target_link_libraries(stage215_22_security_fuzzing_tests PRIVATE winios_core)
+winios_set_warnings(stage215_22_security_fuzzing_tests)
+add_test(NAME stage215_22_security_fuzzing_tests COMMAND stage215_22_security_fuzzing_tests)
+
+add_executable(stage215_23_desktop_e2e_tests tests/unit/stage215_23_desktop_e2e_tests.cpp)
+target_link_libraries(stage215_23_desktop_e2e_tests PRIVATE winios_core)
+winios_set_warnings(stage215_23_desktop_e2e_tests)
+add_test(NAME stage215_23_desktop_e2e_tests COMMAND stage215_23_desktop_e2e_tests)
+
+# Campaign 216 Tests
+add_executable(stage216_2_input_provenance_tests tests/unit/stage216_2_input_provenance_tests.cpp)
+target_link_libraries(stage216_2_input_provenance_tests PRIVATE winios_core)
+winios_set_warnings(stage216_2_input_provenance_tests)
+add_test(NAME stage216_2_input_provenance_tests COMMAND stage216_2_input_provenance_tests)
+
+add_executable(stage216_3_mouse_input_tests tests/unit/stage216_3_mouse_input_tests.cpp)
+target_link_libraries(stage216_3_mouse_input_tests PRIVATE winios_core)
+winios_set_warnings(stage216_3_mouse_input_tests)
+add_test(NAME stage216_3_mouse_input_tests COMMAND stage216_3_mouse_input_tests)
+
+add_executable(stage216_4_keyboard_input_tests tests/unit/stage216_4_keyboard_input_tests.cpp)
+target_link_libraries(stage216_4_keyboard_input_tests PRIVATE winios_core)
+winios_set_warnings(stage216_4_keyboard_input_tests)
+add_test(NAME stage216_4_keyboard_input_tests COMMAND stage216_4_keyboard_input_tests)
+
+add_executable(stage216_5_focus_capture_tests tests/unit/stage216_5_focus_capture_tests.cpp)
+target_link_libraries(stage216_5_focus_capture_tests PRIVATE winios_core)
+winios_set_warnings(stage216_5_focus_capture_tests)
+add_test(NAME stage216_5_focus_capture_tests COMMAND stage216_5_focus_capture_tests)
+
+add_executable(stage216_6_input_security_tests tests/unit/stage216_6_input_security_tests.cpp)
+target_link_libraries(stage216_6_input_security_tests PRIVATE winios_core)
+winios_set_warnings(stage216_6_input_security_tests)
+add_test(NAME stage216_6_input_security_tests COMMAND stage216_6_input_security_tests)
+
+add_executable(stage216_7_multi_window_tests tests/unit/stage216_7_multi_window_tests.cpp)
+target_link_libraries(stage216_7_multi_window_tests PRIVATE winios_core)
+winios_set_warnings(stage216_7_multi_window_tests)
+add_test(NAME stage216_7_multi_window_tests COMMAND stage216_7_multi_window_tests)
+
+add_executable(stage216_8_decorations_hit_test_tests tests/unit/stage216_8_decorations_hit_test_tests.cpp)
+target_link_libraries(stage216_8_decorations_hit_test_tests PRIVATE winios_core)
+winios_set_warnings(stage216_8_decorations_hit_test_tests)
+add_test(NAME stage216_8_decorations_hit_test_tests COMMAND stage216_8_decorations_hit_test_tests)
+
+add_executable(stage216_11_multi_window_compositor_damage_tests tests/unit/stage216_11_multi_window_compositor_damage_tests.cpp)
+target_link_libraries(stage216_11_multi_window_compositor_damage_tests PRIVATE winios_core)
+winios_set_warnings(stage216_11_multi_window_compositor_damage_tests)
+add_test(NAME stage216_11_multi_window_compositor_damage_tests COMMAND stage216_11_multi_window_compositor_damage_tests)
+
+add_executable(stage216_13_window_animator_tests tests/unit/stage216_13_window_animator_tests.cpp)
+target_link_libraries(stage216_13_window_animator_tests PRIVATE winios_core)
+winios_set_warnings(stage216_13_window_animator_tests)
+add_test(NAME stage216_13_window_animator_tests COMMAND stage216_13_window_animator_tests)
+
+add_executable(stage216_14_renderer_tests tests/unit/stage216_14_renderer_tests.cpp)
+target_link_libraries(stage216_14_renderer_tests PRIVATE winios_core)
+winios_set_warnings(stage216_14_renderer_tests)
+add_test(NAME stage216_14_renderer_tests COMMAND stage216_14_renderer_tests)
+
+add_executable(stage216_19_abi_v11_tests tests/unit/stage216_19_abi_v11_tests.cpp)
+target_link_libraries(stage216_19_abi_v11_tests PRIVATE winios_core)
+winios_set_warnings(stage216_19_abi_v11_tests)
+add_test(NAME stage216_19_abi_v11_tests COMMAND stage216_19_abi_v11_tests)
+
+add_executable(stage216_21_multi_window_app_tests tests/unit/stage216_21_multi_window_app_tests.cpp)
+target_link_libraries(stage216_21_multi_window_app_tests PRIVATE winios_core)
+winios_set_warnings(stage216_21_multi_window_app_tests)
+add_test(NAME stage216_21_multi_window_app_tests COMMAND stage216_21_multi_window_app_tests)
+
+add_executable(stage216_22_guest_event_services_tests tests/unit/stage216_22_guest_event_services_tests.cpp)
+target_link_libraries(stage216_22_guest_event_services_tests PRIVATE winios_core)
+winios_set_warnings(stage216_22_guest_event_services_tests)
+add_test(NAME stage216_22_guest_event_services_tests COMMAND stage216_22_guest_event_services_tests)
+
+add_executable(stage216_23_desktop_e2e_tests tests/unit/stage216_23_desktop_e2e_tests.cpp)
+target_link_libraries(stage216_23_desktop_e2e_tests PRIVATE winios_core)
+winios_set_warnings(stage216_23_desktop_e2e_tests)
+add_test(NAME stage216_23_desktop_e2e_tests COMMAND stage216_23_desktop_e2e_tests)
+
+# Campaign 217 Tests (Guest Application Runtime & Developer SDK)
+add_executable(stage217_2_contract_tests tests/unit/stage217_2_contract_tests.cpp)
+target_link_libraries(stage217_2_contract_tests PRIVATE winios_core)
+winios_set_warnings(stage217_2_contract_tests)
+add_test(NAME stage217_2_contract_tests COMMAND stage217_2_contract_tests)
+
+add_executable(stage217_5_allocator_tests tests/unit/stage217_5_allocator_tests.cpp)
+target_link_libraries(stage217_5_allocator_tests PRIVATE winios_core)
+winios_set_warnings(stage217_5_allocator_tests)
+add_test(NAME stage217_5_allocator_tests COMMAND stage217_5_allocator_tests)
+
+add_executable(stage217_7_storage_tests tests/unit/stage217_7_storage_tests.cpp)
+target_link_libraries(stage217_7_storage_tests PRIVATE winios_core)
+winios_set_warnings(stage217_7_storage_tests)
+add_test(NAME stage217_7_storage_tests COMMAND stage217_7_storage_tests)
+
+add_executable(stage217_8_event_ipc_tests tests/unit/stage217_8_event_ipc_tests.cpp)
+target_link_libraries(stage217_8_event_ipc_tests PRIVATE winios_core)
+winios_set_warnings(stage217_8_event_ipc_tests)
+add_test(NAME stage217_8_event_ipc_tests COMMAND stage217_8_event_ipc_tests)
+
+add_executable(stage217_12_resources_ui_tests tests/unit/stage217_12_resources_ui_tests.cpp)
+target_link_libraries(stage217_12_resources_ui_tests PRIVATE winios_core)
+winios_set_warnings(stage217_12_resources_ui_tests)
+add_test(NAME stage217_12_resources_ui_tests COMMAND stage217_12_resources_ui_tests)
+
+add_executable(stage217_19_sdk_apps_tests tests/unit/stage217_19_sdk_apps_tests.cpp)
+target_link_libraries(stage217_19_sdk_apps_tests PRIVATE winios_core)
+winios_set_warnings(stage217_19_sdk_apps_tests)
+add_test(NAME stage217_19_sdk_apps_tests COMMAND stage217_19_sdk_apps_tests)
+
+add_executable(stage217_23_developer_e2e_tests tests/unit/stage217_23_developer_e2e_tests.cpp)
+target_link_libraries(stage217_23_developer_e2e_tests PRIVATE winios_core)
+winios_set_warnings(stage217_23_developer_e2e_tests)
+add_test(NAME stage217_23_developer_e2e_tests COMMAND stage217_23_developer_e2e_tests)
+
+# Campaign 218 Tests (Genuine ARM64 Guest Execution & Mach-O Conformance)
+add_executable(stage218_2_boundary_tests tests/unit/stage218_2_boundary_tests.cpp)
+target_link_libraries(stage218_2_boundary_tests PRIVATE winios_core)
+winios_set_warnings(stage218_2_boundary_tests)
+add_test(NAME stage218_2_boundary_tests COMMAND stage218_2_boundary_tests)
+
+add_executable(stage218_4_macho_hardening_tests tests/unit/stage218_4_macho_hardening_tests.cpp)
+target_link_libraries(stage218_4_macho_hardening_tests PRIVATE winios_core)
+winios_set_warnings(stage218_4_macho_hardening_tests)
+add_test(NAME stage218_4_macho_hardening_tests COMMAND stage218_4_macho_hardening_tests)
+
+add_executable(stage218_5_segment_permissions_tests tests/unit/stage218_5_segment_permissions_tests.cpp)
+target_link_libraries(stage218_5_segment_permissions_tests PRIVATE winios_core)
+winios_set_warnings(stage218_5_segment_permissions_tests)
+add_test(NAME stage218_5_segment_permissions_tests COMMAND stage218_5_segment_permissions_tests)
+
+add_executable(stage218_6_relocation_tests tests/unit/stage218_6_relocation_tests.cpp)
+target_link_libraries(stage218_6_relocation_tests PRIVATE winios_core)
+winios_set_warnings(stage218_6_relocation_tests)
+add_test(NAME stage218_6_relocation_tests COMMAND stage218_6_relocation_tests)
+
+add_executable(stage218_7_abi_v12_startup_tests tests/unit/stage218_7_abi_v12_startup_tests.cpp)
+target_link_libraries(stage218_7_abi_v12_startup_tests PRIVATE winios_core)
+winios_set_warnings(stage218_7_abi_v12_startup_tests)
+add_test(NAME stage218_7_abi_v12_startup_tests COMMAND stage218_7_abi_v12_startup_tests)
+
+add_executable(stage218_8_arm64_execution_tests tests/unit/stage218_8_arm64_execution_tests.cpp)
+target_link_libraries(stage218_8_arm64_execution_tests PRIVATE winios_core)
+winios_set_warnings(stage218_8_arm64_execution_tests)
+add_test(NAME stage218_8_arm64_execution_tests COMMAND stage218_8_arm64_execution_tests)
+
+add_executable(stage218_14_syscall_isolation_tests tests/unit/stage218_14_syscall_isolation_tests.cpp)
+target_link_libraries(stage218_14_syscall_isolation_tests PRIVATE winios_core)
+winios_set_warnings(stage218_14_syscall_isolation_tests)
+add_test(NAME stage218_14_syscall_isolation_tests COMMAND stage218_14_syscall_isolation_tests)
+
+add_executable(stage218_22_native_guest_e2e_tests tests/unit/stage218_22_native_guest_e2e_tests.cpp)
+target_link_libraries(stage218_22_native_guest_e2e_tests PRIVATE winios_core)
+winios_set_warnings(stage218_22_native_guest_e2e_tests)
+add_test(NAME stage218_22_native_guest_e2e_tests COMMAND stage218_22_native_guest_e2e_tests)
+
+add_executable(stage218_23_adversarial_tests tests/unit/stage218_23_adversarial_tests.cpp)
+target_link_libraries(stage218_23_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage218_23_adversarial_tests)
+add_test(NAME stage218_23_adversarial_tests COMMAND stage218_23_adversarial_tests)
+
+# Campaign 219 Stage Tests
+add_executable(stage219_3_address_space_isolation_tests tests/unit/stage219_3_address_space_isolation_tests.cpp)
+target_link_libraries(stage219_3_address_space_isolation_tests PRIVATE winios_core)
+winios_set_warnings(stage219_3_address_space_isolation_tests)
+add_test(NAME stage219_3_address_space_isolation_tests COMMAND stage219_3_address_space_isolation_tests)
+
+add_executable(stage219_5_thread_context_tests tests/unit/stage219_5_thread_context_tests.cpp)
+target_link_libraries(stage219_5_thread_context_tests PRIVATE winios_core)
+winios_set_warnings(stage219_5_thread_context_tests)
+add_test(NAME stage219_5_thread_context_tests COMMAND stage219_5_thread_context_tests)
+
+add_executable(stage219_8_scheduler_execution_tests tests/unit/stage219_8_scheduler_execution_tests.cpp)
+target_link_libraries(stage219_8_scheduler_execution_tests PRIVATE winios_core)
+winios_set_warnings(stage219_8_scheduler_execution_tests)
+add_test(NAME stage219_8_scheduler_execution_tests COMMAND stage219_8_scheduler_execution_tests)
+
+add_executable(stage219_10_synchronization_tests tests/unit/stage219_10_synchronization_tests.cpp)
+target_link_libraries(stage219_10_synchronization_tests PRIVATE winios_core)
+winios_set_warnings(stage219_10_synchronization_tests)
+add_test(NAME stage219_10_synchronization_tests COMMAND stage219_10_synchronization_tests)
+
+add_executable(stage219_11_multi_thread_guest_workload_tests tests/unit/stage219_11_multi_thread_guest_workload_tests.cpp)
+target_link_libraries(stage219_11_multi_thread_guest_workload_tests PRIVATE winios_core)
+winios_set_warnings(stage219_11_multi_thread_guest_workload_tests)
+add_test(NAME stage219_11_multi_thread_guest_workload_tests COMMAND stage219_11_multi_thread_guest_workload_tests)
+
+add_executable(stage219_13_vfs_fd_tests tests/unit/stage219_13_vfs_fd_tests.cpp)
+target_link_libraries(stage219_13_vfs_fd_tests PRIVATE winios_core)
+winios_set_warnings(stage219_13_vfs_fd_tests)
+add_test(NAME stage219_13_vfs_fd_tests COMMAND stage219_13_vfs_fd_tests)
+
+add_executable(stage219_14_pipe_ipc_tests tests/unit/stage219_14_pipe_ipc_tests.cpp)
+target_link_libraries(stage219_14_pipe_ipc_tests PRIVATE winios_core)
+winios_set_warnings(stage219_14_pipe_ipc_tests)
+add_test(NAME stage219_14_pipe_ipc_tests COMMAND stage219_14_pipe_ipc_tests)
+
+add_executable(stage219_15_multi_process_execution_tests tests/unit/stage219_15_multi_process_execution_tests.cpp)
+target_link_libraries(stage219_15_multi_process_execution_tests PRIVATE winios_core)
+winios_set_warnings(stage219_15_multi_process_execution_tests)
+add_test(NAME stage219_15_multi_process_execution_tests COMMAND stage219_15_multi_process_execution_tests)
+
+add_executable(stage219_17_msg_trap_tests tests/unit/stage219_17_msg_trap_tests.cpp)
+target_link_libraries(stage219_17_msg_trap_tests PRIVATE winios_core)
+winios_set_warnings(stage219_17_msg_trap_tests)
+add_test(NAME stage219_17_msg_trap_tests COMMAND stage219_17_msg_trap_tests)
+
+add_executable(stage219_18_service_manager_tests tests/unit/stage219_18_service_manager_tests.cpp)
+target_link_libraries(stage219_18_service_manager_tests PRIVATE winios_core)
+winios_set_warnings(stage219_18_service_manager_tests)
+add_test(NAME stage219_18_service_manager_tests COMMAND stage219_18_service_manager_tests)
+
+add_executable(stage219_20_dynamic_loader_tests tests/unit/stage219_20_dynamic_loader_tests.cpp)
+target_link_libraries(stage219_20_dynamic_loader_tests PRIVATE winios_core)
+winios_set_warnings(stage219_20_dynamic_loader_tests)
+add_test(NAME stage219_20_dynamic_loader_tests COMMAND stage219_20_dynamic_loader_tests)
+
+add_executable(stage219_22_multi_process_e2e_tests tests/unit/stage219_22_multi_process_e2e_tests.cpp)
+target_link_libraries(stage219_22_multi_process_e2e_tests PRIVATE winios_core)
+winios_set_warnings(stage219_22_multi_process_e2e_tests)
+add_test(NAME stage219_22_multi_process_e2e_tests COMMAND stage219_22_multi_process_e2e_tests)
+
+add_executable(stage219_23_adversarial_tests tests/unit/stage219_23_adversarial_tests.cpp)
+target_link_libraries(stage219_23_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage219_23_adversarial_tests)
+add_test(NAME stage219_23_adversarial_tests COMMAND stage219_23_adversarial_tests)
+
+# Campaign 220 Stage Tests
+add_executable(stage220_2_execution_provenance_tests tests/unit/stage220_2_execution_provenance_tests.cpp)
+target_link_libraries(stage220_2_execution_provenance_tests PRIVATE winios_core)
+winios_set_warnings(stage220_2_execution_provenance_tests)
+add_test(NAME stage220_2_execution_provenance_tests COMMAND stage220_2_execution_provenance_tests)
+
+add_executable(stage220_3_address_space_ownership_tests tests/unit/stage220_3_address_space_ownership_tests.cpp)
+target_link_libraries(stage220_3_address_space_ownership_tests PRIVATE winios_core)
+winios_set_warnings(stage220_3_address_space_ownership_tests)
+add_test(NAME stage220_3_address_space_ownership_tests COMMAND stage220_3_address_space_ownership_tests)
+
+add_executable(stage220_4_mmu_tlb_asid_tests tests/unit/stage220_4_mmu_tlb_asid_tests.cpp)
+target_link_libraries(stage220_4_mmu_tlb_asid_tests PRIVATE winios_core)
+winios_set_warnings(stage220_4_mmu_tlb_asid_tests)
+add_test(NAME stage220_4_mmu_tlb_asid_tests COMMAND stage220_4_mmu_tlb_asid_tests)
+
+add_executable(stage220_5_thread_context_completeness_tests tests/unit/stage220_5_thread_context_completeness_tests.cpp)
+target_link_libraries(stage220_5_thread_context_completeness_tests PRIVATE winios_core)
+winios_set_warnings(stage220_5_thread_context_completeness_tests)
+add_test(NAME stage220_5_thread_context_completeness_tests COMMAND stage220_5_thread_context_completeness_tests)
+
+add_executable(stage220_6_guest_thread_execution_tests tests/unit/stage220_6_guest_thread_execution_tests.cpp)
+target_link_libraries(stage220_6_guest_thread_execution_tests PRIVATE winios_core)
+winios_set_warnings(stage220_6_guest_thread_execution_tests)
+add_test(NAME stage220_6_guest_thread_execution_tests COMMAND stage220_6_guest_thread_execution_tests)
+
+add_executable(stage220_7_scheduler_fairness_tests tests/unit/stage220_7_scheduler_fairness_tests.cpp)
+target_link_libraries(stage220_7_scheduler_fairness_tests PRIVATE winios_core)
+winios_set_warnings(stage220_7_scheduler_fairness_tests)
+add_test(NAME stage220_7_scheduler_fairness_tests COMMAND stage220_7_scheduler_fairness_tests)
+
+add_executable(stage220_8_context_switch_integrity_tests tests/unit/stage220_8_context_switch_integrity_tests.cpp)
+target_link_libraries(stage220_8_context_switch_integrity_tests PRIVATE winios_core)
+winios_set_warnings(stage220_8_context_switch_integrity_tests)
+add_test(NAME stage220_8_context_switch_integrity_tests COMMAND stage220_8_context_switch_integrity_tests)
+
+add_executable(stage220_9_synchronization_tests tests/unit/stage220_9_synchronization_tests.cpp)
+target_link_libraries(stage220_9_synchronization_tests PRIVATE winios_core)
+winios_set_warnings(stage220_9_synchronization_tests)
+add_test(NAME stage220_9_synchronization_tests COMMAND stage220_9_synchronization_tests)
+
+add_executable(stage220_10_thread_lifecycle_tests tests/unit/stage220_10_thread_lifecycle_tests.cpp)
+target_link_libraries(stage220_10_thread_lifecycle_tests PRIVATE winios_core)
+winios_set_warnings(stage220_10_thread_lifecycle_tests)
+add_test(NAME stage220_10_thread_lifecycle_tests COMMAND stage220_10_thread_lifecycle_tests)
+
+add_executable(stage220_11_process_lifecycle_tests tests/unit/stage220_11_process_lifecycle_tests.cpp)
+target_link_libraries(stage220_11_process_lifecycle_tests PRIVATE winios_core)
+winios_set_warnings(stage220_11_process_lifecycle_tests)
+add_test(NAME stage220_11_process_lifecycle_tests COMMAND stage220_11_process_lifecycle_tests)
+
+add_executable(stage220_13_syscall_hardening_tests tests/unit/stage220_13_syscall_hardening_tests.cpp)
+target_link_libraries(stage220_13_syscall_hardening_tests PRIVATE winios_core)
+winios_set_warnings(stage220_13_syscall_hardening_tests)
+add_test(NAME stage220_13_syscall_hardening_tests COMMAND stage220_13_syscall_hardening_tests)
+
+add_executable(stage220_14_vfs_fd_tests tests/unit/stage220_14_vfs_fd_tests.cpp)
+target_link_libraries(stage220_14_vfs_fd_tests PRIVATE winios_core)
+winios_set_warnings(stage220_14_vfs_fd_tests)
+add_test(NAME stage220_14_vfs_fd_tests COMMAND stage220_14_vfs_fd_tests)
+
+add_executable(stage220_15_pipe_ipc_tests tests/unit/stage220_15_pipe_ipc_tests.cpp)
+target_link_libraries(stage220_15_pipe_ipc_tests PRIVATE winios_core)
+winios_set_warnings(stage220_15_pipe_ipc_tests)
+add_test(NAME stage220_15_pipe_ipc_tests COMMAND stage220_15_pipe_ipc_tests)
+
+add_executable(stage220_16_msg_trap_tests tests/unit/stage220_16_msg_trap_tests.cpp)
+target_link_libraries(stage220_16_msg_trap_tests PRIVATE winios_core)
+winios_set_warnings(stage220_16_msg_trap_tests)
+add_test(NAME stage220_16_msg_trap_tests COMMAND stage220_16_msg_trap_tests)
+
+add_executable(stage220_17_service_manager_tests tests/unit/stage220_17_service_manager_tests.cpp)
+target_link_libraries(stage220_17_service_manager_tests PRIVATE winios_core)
+winios_set_warnings(stage220_17_service_manager_tests)
+add_test(NAME stage220_17_service_manager_tests COMMAND stage220_17_service_manager_tests)
+
+add_executable(stage220_19_dynamic_loader_tests tests/unit/stage220_19_dynamic_loader_tests.cpp)
+target_link_libraries(stage220_19_dynamic_loader_tests PRIVATE winios_core)
+winios_set_warnings(stage220_19_dynamic_loader_tests)
+add_test(NAME stage220_19_dynamic_loader_tests COMMAND stage220_19_dynamic_loader_tests)
+
+add_executable(stage220_20_multi_process_tests tests/unit/stage220_20_multi_process_tests.cpp)
+target_link_libraries(stage220_20_multi_process_tests PRIVATE winios_core)
+winios_set_warnings(stage220_20_multi_process_tests)
+add_test(NAME stage220_20_multi_process_tests COMMAND stage220_20_multi_process_tests)
+
+add_executable(stage220_21_multi_thread_tests tests/unit/stage220_21_multi_thread_tests.cpp)
+target_link_libraries(stage220_21_multi_thread_tests PRIVATE winios_core)
+winios_set_warnings(stage220_21_multi_thread_tests)
+add_test(NAME stage220_21_multi_thread_tests COMMAND stage220_21_multi_thread_tests)
+
+add_executable(stage220_22_integrated_e2e_tests tests/unit/stage220_22_integrated_e2e_tests.cpp)
+target_link_libraries(stage220_22_integrated_e2e_tests PRIVATE winios_core)
+winios_set_warnings(stage220_22_integrated_e2e_tests)
+add_test(NAME stage220_22_integrated_e2e_tests COMMAND stage220_22_integrated_e2e_tests)
+
+add_executable(stage220_23_adversarial_tests tests/unit/stage220_23_adversarial_tests.cpp)
+target_link_libraries(stage220_23_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage220_23_adversarial_tests)
+add_test(NAME stage220_23_adversarial_tests COMMAND stage220_23_adversarial_tests)
+
+# Campaign 221 Stage Tests
+add_executable(stage221_2_startup_contract_tests tests/unit/stage221_2_startup_contract_tests.cpp)
+target_link_libraries(stage221_2_startup_contract_tests PRIVATE winios_core)
+winios_set_warnings(stage221_2_startup_contract_tests)
+add_test(NAME stage221_2_startup_contract_tests COMMAND stage221_2_startup_contract_tests)
+
+set_source_files_properties(guest-sdk/lib/winios_runtime.c PROPERTIES LANGUAGE CXX)
+add_executable(stage221_4_freestanding_runtime_tests
+    tests/unit/stage221_4_freestanding_runtime_tests.cpp
+    guest-sdk/lib/winios_runtime.c
+)
+target_include_directories(stage221_4_freestanding_runtime_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage221_4_freestanding_runtime_tests PRIVATE winios_core)
+winios_set_warnings(stage221_4_freestanding_runtime_tests)
+add_test(NAME stage221_4_freestanding_runtime_tests COMMAND stage221_4_freestanding_runtime_tests)
+
+add_executable(stage221_9_persistent_storage_tests tests/unit/stage221_9_persistent_storage_tests.cpp)
+target_link_libraries(stage221_9_persistent_storage_tests PRIVATE winios_core)
+winios_set_warnings(stage221_9_persistent_storage_tests)
+add_test(NAME stage221_9_persistent_storage_tests COMMAND stage221_9_persistent_storage_tests)
+
+add_executable(stage221_10_capability_sandbox_tests tests/unit/stage221_10_capability_sandbox_tests.cpp)
+target_link_libraries(stage221_10_capability_sandbox_tests PRIVATE winios_core)
+winios_set_warnings(stage221_10_capability_sandbox_tests)
+add_test(NAME stage221_10_capability_sandbox_tests COMMAND stage221_10_capability_sandbox_tests)
+
+add_executable(stage221_16_package_v2_tests tests/unit/stage221_16_package_v2_tests.cpp)
+target_link_libraries(stage221_16_package_v2_tests PRIVATE winios_core)
+winios_set_warnings(stage221_16_package_v2_tests)
+add_test(NAME stage221_16_package_v2_tests COMMAND stage221_16_package_v2_tests)
+
+add_executable(stage221_17_package_installer_tests tests/unit/stage221_17_package_installer_tests.cpp)
+target_link_libraries(stage221_17_package_installer_tests PRIVATE winios_core)
+winios_set_warnings(stage221_17_package_installer_tests)
+add_test(NAME stage221_17_package_installer_tests COMMAND stage221_17_package_installer_tests)
+
+add_executable(stage221_20_runtime_explorer_tests tests/unit/stage221_20_runtime_explorer_tests.cpp)
+target_link_libraries(stage221_20_runtime_explorer_tests PRIVATE winios_core)
+winios_set_warnings(stage221_20_runtime_explorer_tests)
+add_test(NAME stage221_20_runtime_explorer_tests COMMAND stage221_20_runtime_explorer_tests)
+
+add_executable(stage221_21_notes_app_tests tests/unit/stage221_21_notes_app_tests.cpp)
+target_link_libraries(stage221_21_notes_app_tests PRIVATE winios_core)
+winios_set_warnings(stage221_21_notes_app_tests)
+add_test(NAME stage221_21_notes_app_tests COMMAND stage221_21_notes_app_tests)
+
+add_executable(stage221_22_process_monitor_tests tests/unit/stage221_22_process_monitor_tests.cpp)
+target_link_libraries(stage221_22_process_monitor_tests PRIVATE winios_core)
+winios_set_warnings(stage221_22_process_monitor_tests)
+add_test(NAME stage221_22_process_monitor_tests COMMAND stage221_22_process_monitor_tests)
+
+add_executable(stage221_23_adversarial_tests tests/unit/stage221_23_adversarial_tests.cpp)
+target_link_libraries(stage221_23_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage221_23_adversarial_tests)
+add_test(NAME stage221_23_adversarial_tests COMMAND stage221_23_adversarial_tests)
+
+# -----------------------------------------------------------------------------
+# Campaign 222: Interactive Native ARM64 Application Environment
+# -----------------------------------------------------------------------------
+add_executable(stage222_3_guest_window_api_tests
+    tests/unit/stage222_3_guest_window_api_tests.cpp
+)
+target_include_directories(stage222_3_guest_window_api_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage222_3_guest_window_api_tests PRIVATE winios_core)
+winios_set_warnings(stage222_3_guest_window_api_tests)
+add_test(NAME stage222_3_guest_window_api_tests COMMAND stage222_3_guest_window_api_tests)
+
+add_executable(stage222_4_window_server_tests
+    tests/unit/stage222_4_window_server_tests.cpp
+)
+target_include_directories(stage222_4_window_server_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage222_4_window_server_tests PRIVATE winios_core)
+winios_set_warnings(stage222_4_window_server_tests)
+add_test(NAME stage222_4_window_server_tests COMMAND stage222_4_window_server_tests)
+
+add_executable(stage222_5_guest_surface_tests
+    tests/unit/stage222_5_guest_surface_tests.cpp
+)
+target_include_directories(stage222_5_guest_surface_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage222_5_guest_surface_tests PRIVATE winios_core)
+winios_set_warnings(stage222_5_guest_surface_tests)
+add_test(NAME stage222_5_guest_surface_tests COMMAND stage222_5_guest_surface_tests)
+
+add_executable(stage222_6_drawing_runtime_tests
+    tests/unit/stage222_6_drawing_runtime_tests.cpp
+    guest-sdk/lib/winios_runtime.c
+)
+target_compile_definitions(stage222_6_drawing_runtime_tests PRIVATE WINIOS_HOST_TEST_OVERRIDE=1)
+target_include_directories(stage222_6_drawing_runtime_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage222_6_drawing_runtime_tests PRIVATE winios_core)
+winios_set_warnings(stage222_6_drawing_runtime_tests)
+add_test(NAME stage222_6_drawing_runtime_tests COMMAND stage222_6_drawing_runtime_tests)
+
+add_executable(stage222_7_event_queue_tests
+    tests/unit/stage222_7_event_queue_tests.cpp
+)
+target_include_directories(stage222_7_event_queue_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage222_7_event_queue_tests PRIVATE winios_core)
+winios_set_warnings(stage222_7_event_queue_tests)
+add_test(NAME stage222_7_event_queue_tests COMMAND stage222_7_event_queue_tests)
+
+add_executable(stage222_8_input_provenance_tests
+    tests/unit/stage222_8_input_provenance_tests.cpp
+)
+target_include_directories(stage222_8_input_provenance_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage222_8_input_provenance_tests PRIVATE winios_core)
+winios_set_warnings(stage222_8_input_provenance_tests)
+add_test(NAME stage222_8_input_provenance_tests COMMAND stage222_8_input_provenance_tests)
+
+add_executable(stage222_10_window_lifecycle_tests
+    tests/unit/stage222_10_window_lifecycle_tests.cpp
+)
+target_include_directories(stage222_10_window_lifecycle_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage222_10_window_lifecycle_tests PRIVATE winios_core)
+winios_set_warnings(stage222_10_window_lifecycle_tests)
+add_test(NAME stage222_10_window_lifecycle_tests COMMAND stage222_10_window_lifecycle_tests)
+
+add_executable(stage222_11_compositor_tests
+    tests/unit/stage222_11_compositor_tests.cpp
+)
+target_include_directories(stage222_11_compositor_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage222_11_compositor_tests PRIVATE winios_core)
+winios_set_warnings(stage222_11_compositor_tests)
+add_test(NAME stage222_11_compositor_tests COMMAND stage222_11_compositor_tests)
+
+add_executable(stage222_13_ui_toolkit_tests
+    tests/unit/stage222_13_ui_toolkit_tests.cpp
+    guest-sdk/lib/winios_runtime.c
+)
+target_compile_definitions(stage222_13_ui_toolkit_tests PRIVATE WINIOS_HOST_TEST_OVERRIDE=1)
+target_include_directories(stage222_13_ui_toolkit_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage222_13_ui_toolkit_tests PRIVATE winios_core)
+winios_set_warnings(stage222_13_ui_toolkit_tests)
+add_test(NAME stage222_13_ui_toolkit_tests COMMAND stage222_13_ui_toolkit_tests)
+
+add_executable(stage222_15_timer_scheduler_tests
+    tests/unit/stage222_15_timer_scheduler_tests.cpp
+)
+target_include_directories(stage222_15_timer_scheduler_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage222_15_timer_scheduler_tests PRIVATE winios_core)
+winios_set_warnings(stage222_15_timer_scheduler_tests)
+add_test(NAME stage222_15_timer_scheduler_tests COMMAND stage222_15_timer_scheduler_tests)
+
+add_executable(stage222_17_app_supervisor_tests
+    tests/unit/stage222_17_app_supervisor_tests.cpp
+)
+target_include_directories(stage222_17_app_supervisor_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage222_17_app_supervisor_tests PRIVATE winios_core)
+winios_set_warnings(stage222_17_app_supervisor_tests)
+add_test(NAME stage222_17_app_supervisor_tests COMMAND stage222_17_app_supervisor_tests)
+
+add_executable(stage222_20_interactive_notes_tests
+    tests/unit/stage222_20_interactive_notes_tests.cpp
+)
+target_include_directories(stage222_20_interactive_notes_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage222_20_interactive_notes_tests PRIVATE winios_core)
+winios_set_warnings(stage222_20_interactive_notes_tests)
+add_test(NAME stage222_20_interactive_notes_tests COMMAND stage222_20_interactive_notes_tests)
+
+add_executable(stage222_21_runtime_monitor_tests
+    tests/unit/stage222_21_runtime_monitor_tests.cpp
+)
+target_include_directories(stage222_21_runtime_monitor_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage222_21_runtime_monitor_tests PRIVATE winios_core)
+winios_set_warnings(stage222_21_runtime_monitor_tests)
+add_test(NAME stage222_21_runtime_monitor_tests COMMAND stage222_21_runtime_monitor_tests)
+
+add_executable(stage222_22_multi_app_desktop_tests
+    tests/unit/stage222_22_multi_app_desktop_tests.cpp
+)
+target_include_directories(stage222_22_multi_app_desktop_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage222_22_multi_app_desktop_tests PRIVATE winios_core)
+winios_set_warnings(stage222_22_multi_app_desktop_tests)
+add_test(NAME stage222_22_multi_app_desktop_tests COMMAND stage222_22_multi_app_desktop_tests)
+
+add_executable(stage222_23_adversarial_tests
+    tests/unit/stage222_23_adversarial_tests.cpp
+)
+target_include_directories(stage222_23_adversarial_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage222_23_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage222_23_adversarial_tests)
+add_test(NAME stage222_23_adversarial_tests COMMAND stage222_23_adversarial_tests)
+
+add_executable(stage223_2_app_framework_tests
+    tests/unit/stage223_2_app_framework_tests.cpp
+    guest-sdk/lib/winios_runtime.c
+)
+target_compile_definitions(stage223_2_app_framework_tests PRIVATE WINIOS_WINDOW_TEST_OVERRIDE=1)
+target_include_directories(stage223_2_app_framework_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage223_2_app_framework_tests PRIVATE winios_core)
+winios_set_warnings(stage223_2_app_framework_tests)
+add_test(NAME stage223_2_app_framework_tests COMMAND stage223_2_app_framework_tests)
+
+add_executable(stage223_4_layout_engine_tests
+    tests/unit/stage223_4_layout_engine_tests.cpp
+    guest-sdk/lib/winios_runtime.c
+)
+target_include_directories(stage223_4_layout_engine_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage223_4_layout_engine_tests PRIVATE winios_core)
+winios_set_warnings(stage223_4_layout_engine_tests)
+add_test(NAME stage223_4_layout_engine_tests COMMAND stage223_4_layout_engine_tests)
+
+add_executable(stage223_7_ui_component_tests
+    tests/unit/stage223_7_ui_component_tests.cpp
+    guest-sdk/lib/winios_runtime.c
+)
+target_include_directories(stage223_7_ui_component_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage223_7_ui_component_tests PRIVATE winios_core)
+winios_set_warnings(stage223_7_ui_component_tests)
+add_test(NAME stage223_7_ui_component_tests COMMAND stage223_7_ui_component_tests)
+
+add_executable(stage223_10_window_interaction_tests
+    tests/unit/stage223_10_window_interaction_tests.cpp
+)
+target_include_directories(stage223_10_window_interaction_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage223_10_window_interaction_tests PRIVATE winios_core)
+winios_set_warnings(stage223_10_window_interaction_tests)
+add_test(NAME stage223_10_window_interaction_tests COMMAND stage223_10_window_interaction_tests)
+
+add_executable(stage223_11_input_provenance_tests
+    tests/unit/stage223_11_input_provenance_tests.cpp
+)
+target_include_directories(stage223_11_input_provenance_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage223_11_input_provenance_tests PRIVATE winios_core)
+winios_set_warnings(stage223_11_input_provenance_tests)
+add_test(NAME stage223_11_input_provenance_tests COMMAND stage223_11_input_provenance_tests)
+
+add_executable(stage223_14_clipboard_interop_tests
+    tests/unit/stage223_14_clipboard_interop_tests.cpp
+)
+target_include_directories(stage223_14_clipboard_interop_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage223_14_clipboard_interop_tests PRIVATE winios_core)
+winios_set_warnings(stage223_14_clipboard_interop_tests)
+add_test(NAME stage223_14_clipboard_interop_tests COMMAND stage223_14_clipboard_interop_tests)
+
+add_executable(stage223_16_compositor_damage_tests
+    tests/unit/stage223_16_compositor_damage_tests.cpp
+)
+target_include_directories(stage223_16_compositor_damage_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage223_16_compositor_damage_tests PRIVATE winios_core)
+winios_set_warnings(stage223_16_compositor_damage_tests)
+add_test(NAME stage223_16_compositor_damage_tests COMMAND stage223_16_compositor_damage_tests)
+
+add_executable(stage223_19_calculator_tests
+    tests/unit/stage223_19_calculator_tests.cpp
+)
+target_include_directories(stage223_19_calculator_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage223_19_calculator_tests PRIVATE winios_core)
+winios_set_warnings(stage223_19_calculator_tests)
+add_test(NAME stage223_19_calculator_tests COMMAND stage223_19_calculator_tests)
+
+add_executable(stage223_20_notes_v2_tests
+    tests/unit/stage223_20_notes_v2_tests.cpp
+)
+target_include_directories(stage223_20_notes_v2_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage223_20_notes_v2_tests PRIVATE winios_core)
+winios_set_warnings(stage223_20_notes_v2_tests)
+add_test(NAME stage223_20_notes_v2_tests COMMAND stage223_20_notes_v2_tests)
+
+add_executable(stage223_21_resource_browser_tests
+    tests/unit/stage223_21_resource_browser_tests.cpp
+)
+target_include_directories(stage223_21_resource_browser_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage223_21_resource_browser_tests PRIVATE winios_core)
+winios_set_warnings(stage223_21_resource_browser_tests)
+add_test(NAME stage223_21_resource_browser_tests COMMAND stage223_21_resource_browser_tests)
+
+add_executable(stage223_22_three_app_desktop_tests
+    tests/unit/stage223_22_three_app_desktop_tests.cpp
+)
+target_include_directories(stage223_22_three_app_desktop_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage223_22_three_app_desktop_tests PRIVATE winios_core)
+winios_set_warnings(stage223_22_three_app_desktop_tests)
+add_test(NAME stage223_22_three_app_desktop_tests COMMAND stage223_22_three_app_desktop_tests)
+
+add_executable(stage223_23_security_fuzzing_tests
+    tests/unit/stage223_23_security_fuzzing_tests.cpp
+    guest-sdk/lib/winios_runtime.c
+)
+target_include_directories(stage223_23_security_fuzzing_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage223_23_security_fuzzing_tests PRIVATE winios_core)
+winios_set_warnings(stage223_23_security_fuzzing_tests)
+add_test(NAME stage223_23_security_fuzzing_tests COMMAND stage223_23_security_fuzzing_tests)
+
+# ============================================================================
+# Campaign 224: Guest Application Platform Services, Package Management,
+# Permissions, Sandboxed Storage, IPC v2, Supervisor, Configuration & Launch
+# ============================================================================
+
+add_executable(stage224_3_package_validation_tests
+    tests/unit/stage224_3_package_validation_tests.cpp
+)
+target_include_directories(stage224_3_package_validation_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage224_3_package_validation_tests PRIVATE winios_core)
+winios_set_warnings(stage224_3_package_validation_tests)
+add_test(NAME stage224_3_package_validation_tests COMMAND stage224_3_package_validation_tests)
+
+add_executable(stage224_5_app_registry_tests
+    tests/unit/stage224_5_app_registry_tests.cpp
+)
+target_include_directories(stage224_5_app_registry_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage224_5_app_registry_tests PRIVATE winios_core)
+winios_set_warnings(stage224_5_app_registry_tests)
+add_test(NAME stage224_5_app_registry_tests COMMAND stage224_5_app_registry_tests)
+
+add_executable(stage224_6_package_installer_tests
+    tests/unit/stage224_6_package_installer_tests.cpp
+)
+target_include_directories(stage224_6_package_installer_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage224_6_package_installer_tests PRIVATE winios_core)
+winios_set_warnings(stage224_6_package_installer_tests)
+add_test(NAME stage224_6_package_installer_tests COMMAND stage224_6_package_installer_tests)
+
+add_executable(stage224_9_permissions_identity_tests
+    tests/unit/stage224_9_permissions_identity_tests.cpp
+)
+target_include_directories(stage224_9_permissions_identity_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage224_9_permissions_identity_tests PRIVATE winios_core)
+winios_set_warnings(stage224_9_permissions_identity_tests)
+add_test(NAME stage224_9_permissions_identity_tests COMMAND stage224_9_permissions_identity_tests)
+
+add_executable(stage224_11_storage_quota_recovery_tests
+    tests/unit/stage224_11_storage_quota_recovery_tests.cpp
+)
+target_include_directories(stage224_11_storage_quota_recovery_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage224_11_storage_quota_recovery_tests PRIVATE winios_core)
+winios_set_warnings(stage224_11_storage_quota_recovery_tests)
+add_test(NAME stage224_11_storage_quota_recovery_tests COMMAND stage224_11_storage_quota_recovery_tests)
+
+add_executable(stage224_13_ipc_reliability_tests
+    tests/unit/stage224_13_ipc_reliability_tests.cpp
+)
+target_include_directories(stage224_13_ipc_reliability_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage224_13_ipc_reliability_tests PRIVATE winios_core)
+winios_set_warnings(stage224_13_ipc_reliability_tests)
+add_test(NAME stage224_13_ipc_reliability_tests COMMAND stage224_13_ipc_reliability_tests)
+
+add_executable(stage224_15_supervisor_crash_tests
+    tests/unit/stage224_15_supervisor_crash_tests.cpp
+)
+target_include_directories(stage224_15_supervisor_crash_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage224_15_supervisor_crash_tests PRIVATE winios_core)
+winios_set_warnings(stage224_15_supervisor_crash_tests)
+add_test(NAME stage224_15_supervisor_crash_tests COMMAND stage224_15_supervisor_crash_tests)
+
+add_executable(stage224_17_configuration_tests
+    tests/unit/stage224_17_configuration_tests.cpp
+)
+target_include_directories(stage224_17_configuration_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage224_17_configuration_tests PRIVATE winios_core)
+winios_set_warnings(stage224_17_configuration_tests)
+add_test(NAME stage224_17_configuration_tests COMMAND stage224_17_configuration_tests)
+
+add_executable(stage224_18_diagnostics_logging_tests
+    tests/unit/stage224_18_diagnostics_logging_tests.cpp
+)
+target_include_directories(stage224_18_diagnostics_logging_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage224_18_diagnostics_logging_tests PRIVATE winios_core)
+winios_set_warnings(stage224_18_diagnostics_logging_tests)
+add_test(NAME stage224_18_diagnostics_logging_tests COMMAND stage224_18_diagnostics_logging_tests)
+
+add_executable(stage224_19_desktop_launcher_tests
+    tests/unit/stage224_19_desktop_launcher_tests.cpp
+)
+target_include_directories(stage224_19_desktop_launcher_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage224_19_desktop_launcher_tests PRIVATE winios_core)
+winios_set_warnings(stage224_19_desktop_launcher_tests)
+add_test(NAME stage224_19_desktop_launcher_tests COMMAND stage224_19_desktop_launcher_tests)
+
+add_executable(stage224_22_platform_settings_tests
+    tests/unit/stage224_22_platform_settings_tests.cpp
+)
+target_include_directories(stage224_22_platform_settings_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage224_22_platform_settings_tests PRIVATE winios_core)
+winios_set_warnings(stage224_22_platform_settings_tests)
+add_test(NAME stage224_22_platform_settings_tests COMMAND stage224_22_platform_settings_tests)
+
+add_executable(stage224_22_ipc_messenger_tests
+    tests/unit/stage224_22_ipc_messenger_tests.cpp
+)
+target_include_directories(stage224_22_ipc_messenger_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage224_22_ipc_messenger_tests PRIVATE winios_core)
+winios_set_warnings(stage224_22_ipc_messenger_tests)
+add_test(NAME stage224_22_ipc_messenger_tests COMMAND stage224_22_ipc_messenger_tests)
+
+add_executable(stage224_23_security_fuzzing_tests
+    tests/unit/stage224_23_security_fuzzing_tests.cpp
+)
+target_include_directories(stage224_23_security_fuzzing_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage224_23_security_fuzzing_tests PRIVATE winios_core)
+winios_set_warnings(stage224_23_security_fuzzing_tests)
+add_test(NAME stage224_23_security_fuzzing_tests COMMAND stage224_23_security_fuzzing_tests)
+
+# ==============================================================================
+# Campaign 225: Virtual Device Services & Hardware Abstraction
+# ==============================================================================
+
+add_executable(stage225_3_device_registry_tests
+    tests/unit/stage225_3_device_registry_tests.cpp
+)
+target_include_directories(stage225_3_device_registry_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage225_3_device_registry_tests PRIVATE winios_core)
+winios_set_warnings(stage225_3_device_registry_tests)
+add_test(NAME stage225_3_device_registry_tests COMMAND stage225_3_device_registry_tests)
+
+add_executable(stage225_5_device_capability_tests
+    tests/unit/stage225_5_device_capability_tests.cpp
+)
+target_include_directories(stage225_5_device_capability_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage225_5_device_capability_tests PRIVATE winios_core)
+winios_set_warnings(stage225_5_device_capability_tests)
+add_test(NAME stage225_5_device_capability_tests COMMAND stage225_5_device_capability_tests)
+
+add_executable(stage225_6_display_service_tests
+    tests/unit/stage225_6_display_service_tests.cpp
+)
+target_include_directories(stage225_6_display_service_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage225_6_display_service_tests PRIVATE winios_core)
+winios_set_warnings(stage225_6_display_service_tests)
+add_test(NAME stage225_6_display_service_tests COMMAND stage225_6_display_service_tests)
+
+add_executable(stage225_8_input_device_tests
+    tests/unit/stage225_8_input_device_tests.cpp
+)
+target_include_directories(stage225_8_input_device_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage225_8_input_device_tests PRIVATE winios_core)
+winios_set_warnings(stage225_8_input_device_tests)
+add_test(NAME stage225_8_input_device_tests COMMAND stage225_8_input_device_tests)
+
+add_executable(stage225_10_audio_service_tests
+    tests/unit/stage225_10_audio_service_tests.cpp
+)
+target_include_directories(stage225_10_audio_service_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage225_10_audio_service_tests PRIVATE winios_core)
+winios_set_warnings(stage225_10_audio_service_tests)
+add_test(NAME stage225_10_audio_service_tests COMMAND stage225_10_audio_service_tests)
+
+add_executable(stage225_12_sensor_service_tests
+    tests/unit/stage225_12_sensor_service_tests.cpp
+)
+target_include_directories(stage225_12_sensor_service_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage225_12_sensor_service_tests PRIVATE winios_core)
+winios_set_warnings(stage225_12_sensor_service_tests)
+add_test(NAME stage225_12_sensor_service_tests COMMAND stage225_12_sensor_service_tests)
+
+add_executable(stage225_14_network_service_tests
+    tests/unit/stage225_14_network_service_tests.cpp
+)
+target_include_directories(stage225_14_network_service_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage225_14_network_service_tests PRIVATE winios_core)
+winios_set_warnings(stage225_14_network_service_tests)
+add_test(NAME stage225_14_network_service_tests COMMAND stage225_14_network_service_tests)
+
+add_executable(stage225_16_clock_timer_tests
+    tests/unit/stage225_16_clock_timer_tests.cpp
+)
+target_include_directories(stage225_16_clock_timer_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage225_16_clock_timer_tests PRIVATE winios_core)
+winios_set_warnings(stage225_16_clock_timer_tests)
+add_test(NAME stage225_16_clock_timer_tests COMMAND stage225_16_clock_timer_tests)
+
+add_executable(stage225_18_notification_tests
+    tests/unit/stage225_18_notification_tests.cpp
+)
+target_include_directories(stage225_18_notification_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage225_18_notification_tests PRIVATE winios_core)
+winios_set_warnings(stage225_18_notification_tests)
+add_test(NAME stage225_18_notification_tests COMMAND stage225_18_notification_tests)
+
+add_executable(stage225_21_device_center_tests
+    tests/unit/stage225_21_device_center_tests.cpp
+)
+target_include_directories(stage225_21_device_center_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage225_21_device_center_tests PRIVATE winios_core)
+winios_set_warnings(stage225_21_device_center_tests)
+add_test(NAME stage225_21_device_center_tests COMMAND stage225_21_device_center_tests)
+
+add_executable(stage225_21_system_monitor_tests
+    tests/unit/stage225_21_system_monitor_tests.cpp
+)
+target_include_directories(stage225_21_system_monitor_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage225_21_system_monitor_tests PRIVATE winios_core)
+winios_set_warnings(stage225_21_system_monitor_tests)
+add_test(NAME stage225_21_system_monitor_tests COMMAND stage225_21_system_monitor_tests)
+
+add_executable(stage225_22_multi_app_device_tests
+    tests/unit/stage225_22_multi_app_device_tests.cpp
+)
+target_include_directories(stage225_22_multi_app_device_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage225_22_multi_app_device_tests PRIVATE winios_core)
+winios_set_warnings(stage225_22_multi_app_device_tests)
+add_test(NAME stage225_22_multi_app_device_tests COMMAND stage225_22_multi_app_device_tests)
+
+add_executable(stage225_23_adversarial_tests
+    tests/unit/stage225_23_adversarial_tests.cpp
+)
+target_include_directories(stage225_23_adversarial_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage225_23_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage225_23_adversarial_tests)
+add_test(NAME stage225_23_adversarial_tests COMMAND stage225_23_adversarial_tests)
+
+# Campaign 226 Tests
+add_executable(stage226_3_window_manager_tests
+    tests/unit/stage226_3_window_manager_tests.cpp
+)
+target_include_directories(stage226_3_window_manager_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage226_3_window_manager_tests PRIVATE winios_core)
+winios_set_warnings(stage226_3_window_manager_tests)
+add_test(NAME stage226_3_window_manager_tests COMMAND stage226_3_window_manager_tests)
+
+add_executable(stage226_4_compositor_tests
+    tests/unit/stage226_4_compositor_tests.cpp
+)
+target_include_directories(stage226_4_compositor_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage226_4_compositor_tests PRIVATE winios_core)
+winios_set_warnings(stage226_4_compositor_tests)
+add_test(NAME stage226_4_compositor_tests COMMAND stage226_4_compositor_tests)
+
+add_executable(stage226_6_pointer_routing_tests
+    tests/unit/stage226_6_pointer_routing_tests.cpp
+)
+target_include_directories(stage226_6_pointer_routing_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage226_6_pointer_routing_tests PRIVATE winios_core)
+winios_set_warnings(stage226_6_pointer_routing_tests)
+add_test(NAME stage226_6_pointer_routing_tests COMMAND stage226_6_pointer_routing_tests)
+
+add_executable(stage226_7_keyboard_focus_tests
+    tests/unit/stage226_7_keyboard_focus_tests.cpp
+)
+target_include_directories(stage226_7_keyboard_focus_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage226_7_keyboard_focus_tests PRIVATE winios_core)
+winios_set_warnings(stage226_7_keyboard_focus_tests)
+add_test(NAME stage226_7_keyboard_focus_tests COMMAND stage226_7_keyboard_focus_tests)
+
+add_executable(stage226_10_notification_overlay_tests
+    tests/unit/stage226_10_notification_overlay_tests.cpp
+)
+target_include_directories(stage226_10_notification_overlay_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage226_10_notification_overlay_tests PRIVATE winios_core)
+winios_set_warnings(stage226_10_notification_overlay_tests)
+add_test(NAME stage226_10_notification_overlay_tests COMMAND stage226_10_notification_overlay_tests)
+
+add_executable(stage226_11_desktop_event_loop_tests
+    tests/unit/stage226_11_desktop_event_loop_tests.cpp
+)
+target_include_directories(stage226_11_desktop_event_loop_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage226_11_desktop_event_loop_tests PRIVATE winios_core)
+winios_set_warnings(stage226_11_desktop_event_loop_tests)
+add_test(NAME stage226_11_desktop_event_loop_tests COMMAND stage226_11_desktop_event_loop_tests)
+
+add_executable(stage226_12_abi_v2_syscall_tests
+    tests/unit/stage226_12_abi_v2_syscall_tests.cpp
+)
+target_include_directories(stage226_12_abi_v2_syscall_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage226_12_abi_v2_syscall_tests PRIVATE winios_core)
+winios_set_warnings(stage226_12_abi_v2_syscall_tests)
+add_test(NAME stage226_12_abi_v2_syscall_tests COMMAND stage226_12_abi_v2_syscall_tests)
+
+add_executable(stage226_19_multiwindow_app_tests
+    tests/unit/stage226_19_multiwindow_app_tests.cpp
+)
+target_include_directories(stage226_19_multiwindow_app_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage226_19_multiwindow_app_tests PRIVATE winios_core)
+winios_set_warnings(stage226_19_multiwindow_app_tests)
+add_test(NAME stage226_19_multiwindow_app_tests COMMAND stage226_19_multiwindow_app_tests)
+
+add_executable(stage226_20_multi_app_tests
+    tests/unit/stage226_20_multi_app_tests.cpp
+)
+target_include_directories(stage226_20_multi_app_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage226_20_multi_app_tests PRIVATE winios_core)
+winios_set_warnings(stage226_20_multi_app_tests)
+add_test(NAME stage226_20_multi_app_tests COMMAND stage226_20_multi_app_tests)
+
+add_executable(stage226_21_deterministic_replay_tests
+    tests/unit/stage226_21_deterministic_replay_tests.cpp
+)
+target_include_directories(stage226_21_deterministic_replay_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage226_21_deterministic_replay_tests PRIVATE winios_core)
+winios_set_warnings(stage226_21_deterministic_replay_tests)
+add_test(NAME stage226_21_deterministic_replay_tests COMMAND stage226_21_deterministic_replay_tests)
+
+add_executable(stage226_22_adversarial_tests
+    tests/unit/stage226_22_adversarial_tests.cpp
+)
+target_include_directories(stage226_22_adversarial_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage226_22_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage226_22_adversarial_tests)
+add_test(NAME stage226_22_adversarial_tests COMMAND stage226_22_adversarial_tests)
+
+# ==============================================================================
+# Campaign 227 - Document Services, File Picker, App Associations & Sessions
+# ==============================================================================
+
+add_executable(stage227_3_document_registry_tests
+    tests/unit/stage227_3_document_registry_tests.cpp
+)
+target_include_directories(stage227_3_document_registry_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage227_3_document_registry_tests PRIVATE winios_core)
+winios_set_warnings(stage227_3_document_registry_tests)
+add_test(NAME stage227_3_document_registry_tests COMMAND stage227_3_document_registry_tests)
+
+add_executable(stage227_4_app_association_tests
+    tests/unit/stage227_4_app_association_tests.cpp
+)
+target_include_directories(stage227_4_app_association_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage227_4_app_association_tests PRIVATE winios_core)
+winios_set_warnings(stage227_4_app_association_tests)
+add_test(NAME stage227_4_app_association_tests COMMAND stage227_4_app_association_tests)
+
+add_executable(stage227_6_file_picker_tests
+    tests/unit/stage227_6_file_picker_tests.cpp
+)
+target_include_directories(stage227_6_file_picker_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage227_6_file_picker_tests PRIVATE winios_core)
+winios_set_warnings(stage227_6_file_picker_tests)
+add_test(NAME stage227_6_file_picker_tests COMMAND stage227_6_file_picker_tests)
+
+add_executable(stage227_8_document_stream_tests
+    tests/unit/stage227_8_document_stream_tests.cpp
+)
+target_include_directories(stage227_8_document_stream_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage227_8_document_stream_tests PRIVATE winios_core)
+winios_set_warnings(stage227_8_document_stream_tests)
+add_test(NAME stage227_8_document_stream_tests COMMAND stage227_8_document_stream_tests)
+
+add_executable(stage227_11_recent_document_tests
+    tests/unit/stage227_11_recent_document_tests.cpp
+)
+target_include_directories(stage227_11_recent_document_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage227_11_recent_document_tests PRIVATE winios_core)
+winios_set_warnings(stage227_11_recent_document_tests)
+add_test(NAME stage227_11_recent_document_tests COMMAND stage227_11_recent_document_tests)
+
+add_executable(stage227_12_document_syscall_tests
+    tests/unit/stage227_12_document_syscall_tests.cpp
+)
+target_include_directories(stage227_12_document_syscall_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage227_12_document_syscall_tests PRIVATE winios_core)
+winios_set_warnings(stage227_12_document_syscall_tests)
+add_test(NAME stage227_12_document_syscall_tests COMMAND stage227_12_document_syscall_tests)
+
+add_executable(stage227_18_session_persistence_tests
+    tests/unit/stage227_18_session_persistence_tests.cpp
+)
+target_include_directories(stage227_18_session_persistence_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage227_18_session_persistence_tests PRIVATE winios_core)
+winios_set_warnings(stage227_18_session_persistence_tests)
+add_test(NAME stage227_18_session_persistence_tests COMMAND stage227_18_session_persistence_tests)
+
+add_executable(stage227_21_text_editor_workload_tests
+    tests/unit/stage227_21_text_editor_workload_tests.cpp
+)
+target_include_directories(stage227_21_text_editor_workload_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage227_21_text_editor_workload_tests PRIVATE winios_core)
+winios_set_warnings(stage227_21_text_editor_workload_tests)
+add_test(NAME stage227_21_text_editor_workload_tests COMMAND stage227_21_text_editor_workload_tests)
+
+add_executable(stage227_22_multi_app_document_tests
+    tests/unit/stage227_22_multi_app_document_tests.cpp
+)
+target_include_directories(stage227_22_multi_app_document_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage227_22_multi_app_document_tests PRIVATE winios_core)
+winios_set_warnings(stage227_22_multi_app_document_tests)
+add_test(NAME stage227_22_multi_app_document_tests COMMAND stage227_22_multi_app_document_tests)
+
+add_executable(stage227_23_adversarial_tests
+    tests/unit/stage227_23_adversarial_tests.cpp
+)
+target_include_directories(stage227_23_adversarial_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage227_23_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage227_23_adversarial_tests)
+add_test(NAME stage227_23_adversarial_tests COMMAND stage227_23_adversarial_tests)
+
+# ==============================================================================
+# CAMPAIGN 228 TESTS (Stages 228.0 - 228.24)
+# ==============================================================================
+add_executable(stage228_3_settings_schema_tests
+    tests/unit/stage228_3_settings_schema_tests.cpp
+)
+target_include_directories(stage228_3_settings_schema_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage228_3_settings_schema_tests PRIVATE winios_core)
+winios_set_warnings(stage228_3_settings_schema_tests)
+add_test(NAME stage228_3_settings_schema_tests COMMAND stage228_3_settings_schema_tests)
+
+add_executable(stage228_4_system_state_manager_tests
+    tests/unit/stage228_4_system_state_manager_tests.cpp
+)
+target_include_directories(stage228_4_system_state_manager_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage228_4_system_state_manager_tests PRIVATE winios_core)
+winios_set_warnings(stage228_4_system_state_manager_tests)
+add_test(NAME stage228_4_system_state_manager_tests COMMAND stage228_4_system_state_manager_tests)
+
+add_executable(stage228_5_appearance_service_tests
+    tests/unit/stage228_5_appearance_service_tests.cpp
+)
+target_include_directories(stage228_5_appearance_service_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage228_5_appearance_service_tests PRIVATE winios_core)
+winios_set_warnings(stage228_5_appearance_service_tests)
+add_test(NAME stage228_5_appearance_service_tests COMMAND stage228_5_appearance_service_tests)
+
+add_executable(stage228_11_control_center_tests
+    tests/unit/stage228_11_control_center_tests.cpp
+)
+target_include_directories(stage228_11_control_center_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage228_11_control_center_tests PRIVATE winios_core)
+winios_set_warnings(stage228_11_control_center_tests)
+add_test(NAME stage228_11_control_center_tests COMMAND stage228_11_control_center_tests)
+
+add_executable(stage228_14_task_manager_tests
+    tests/unit/stage228_14_task_manager_tests.cpp
+)
+target_include_directories(stage228_14_task_manager_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage228_14_task_manager_tests PRIVATE winios_core)
+winios_set_warnings(stage228_14_task_manager_tests)
+add_test(NAME stage228_14_task_manager_tests COMMAND stage228_14_task_manager_tests)
+
+add_executable(stage228_17_accessibility_service_tests
+    tests/unit/stage228_17_accessibility_service_tests.cpp
+)
+target_include_directories(stage228_17_accessibility_service_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage228_17_accessibility_service_tests PRIVATE winios_core)
+winios_set_warnings(stage228_17_accessibility_service_tests)
+add_test(NAME stage228_17_accessibility_service_tests COMMAND stage228_17_accessibility_service_tests)
+
+add_executable(stage228_12_settings_syscall_tests
+    tests/unit/stage228_12_settings_syscall_tests.cpp
+)
+target_include_directories(stage228_12_settings_syscall_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage228_12_settings_syscall_tests PRIVATE winios_core)
+winios_set_warnings(stage228_12_settings_syscall_tests)
+add_test(NAME stage228_12_settings_syscall_tests COMMAND stage228_12_settings_syscall_tests)
+
+add_executable(stage228_21_settings_workload_tests
+    tests/unit/stage228_21_settings_workload_tests.cpp
+)
+target_include_directories(stage228_21_settings_workload_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage228_21_settings_workload_tests PRIVATE winios_core)
+winios_set_warnings(stage228_21_settings_workload_tests)
+add_test(NAME stage228_21_settings_workload_tests COMMAND stage228_21_settings_workload_tests)
+
+add_executable(stage228_22_multitasking_scenario_tests
+    tests/unit/stage228_22_multitasking_scenario_tests.cpp
+)
+target_include_directories(stage228_22_multitasking_scenario_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage228_22_multitasking_scenario_tests PRIVATE winios_core)
+winios_set_warnings(stage228_22_multitasking_scenario_tests)
+add_test(NAME stage228_22_multitasking_scenario_tests COMMAND stage228_22_multitasking_scenario_tests)
+
+add_executable(stage228_23_adversarial_tests
+    tests/unit/stage228_23_adversarial_tests.cpp
+)
+target_include_directories(stage228_23_adversarial_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage228_23_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage228_23_adversarial_tests)
+add_test(NAME stage228_23_adversarial_tests COMMAND stage228_23_adversarial_tests)
+
+# ==============================================================================
+# Campaign 229: Platform Reliability, Security, Diagnostics & SDK Conformance
+# ==============================================================================
+
+add_executable(stage229_2_platform_error_lifecycle_tests
+    tests/unit/stage229_2_platform_error_lifecycle_tests.cpp
+)
+target_include_directories(stage229_2_platform_error_lifecycle_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage229_2_platform_error_lifecycle_tests PRIVATE winios_core)
+winios_set_warnings(stage229_2_platform_error_lifecycle_tests)
+add_test(NAME stage229_2_platform_error_lifecycle_tests COMMAND stage229_2_platform_error_lifecycle_tests)
+
+add_executable(stage229_4_system_state_manager_hardened_tests
+    tests/unit/stage229_4_system_state_manager_hardened_tests.cpp
+)
+target_include_directories(stage229_4_system_state_manager_hardened_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage229_4_system_state_manager_hardened_tests PRIVATE winios_core)
+winios_set_warnings(stage229_4_system_state_manager_hardened_tests)
+add_test(NAME stage229_4_system_state_manager_hardened_tests COMMAND stage229_4_system_state_manager_hardened_tests)
+
+add_executable(stage229_7_syscall_conformance_tests
+    tests/unit/stage229_7_syscall_conformance_tests.cpp
+)
+target_include_directories(stage229_7_syscall_conformance_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage229_7_syscall_conformance_tests PRIVATE winios_core)
+winios_set_warnings(stage229_7_syscall_conformance_tests)
+add_test(NAME stage229_7_syscall_conformance_tests COMMAND stage229_7_syscall_conformance_tests)
+
+add_executable(stage229_8_task_manager_lifecycle_tests
+    tests/unit/stage229_8_task_manager_lifecycle_tests.cpp
+)
+target_include_directories(stage229_8_task_manager_lifecycle_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage229_8_task_manager_lifecycle_tests PRIVATE winios_core)
+winios_set_warnings(stage229_8_task_manager_lifecycle_tests)
+add_test(NAME stage229_8_task_manager_lifecycle_tests COMMAND stage229_8_task_manager_lifecycle_tests)
+
+add_executable(stage229_9_capability_isolation_tests
+    tests/unit/stage229_9_capability_isolation_tests.cpp
+)
+target_include_directories(stage229_9_capability_isolation_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage229_9_capability_isolation_tests PRIVATE winios_core)
+winios_set_warnings(stage229_9_capability_isolation_tests)
+add_test(NAME stage229_9_capability_isolation_tests COMMAND stage229_9_capability_isolation_tests)
+
+add_executable(stage229_11_diagnostics_query_tests
+    tests/unit/stage229_11_diagnostics_query_tests.cpp
+)
+target_include_directories(stage229_11_diagnostics_query_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage229_11_diagnostics_query_tests PRIVATE winios_core)
+winios_set_warnings(stage229_11_diagnostics_query_tests)
+add_test(NAME stage229_11_diagnostics_query_tests COMMAND stage229_11_diagnostics_query_tests)
+
+add_executable(stage229_14_crash_recovery_tests
+    tests/unit/stage229_14_crash_recovery_tests.cpp
+)
+target_include_directories(stage229_14_crash_recovery_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage229_14_crash_recovery_tests PRIVATE winios_core)
+winios_set_warnings(stage229_14_crash_recovery_tests)
+add_test(NAME stage229_14_crash_recovery_tests COMMAND stage229_14_crash_recovery_tests)
+
+add_executable(stage229_18_app_inspector_tests
+    tests/unit/stage229_18_app_inspector_tests.cpp
+)
+target_include_directories(stage229_18_app_inspector_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage229_18_app_inspector_tests PRIVATE winios_core)
+winios_set_warnings(stage229_18_app_inspector_tests)
+add_test(NAME stage229_18_app_inspector_tests COMMAND stage229_18_app_inspector_tests)
+
+add_executable(stage229_19_replay_divergence_tests
+    tests/unit/stage229_19_replay_divergence_tests.cpp
+)
+target_include_directories(stage229_19_replay_divergence_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage229_19_replay_divergence_tests PRIVATE winios_core)
+winios_set_warnings(stage229_19_replay_divergence_tests)
+add_test(NAME stage229_19_replay_divergence_tests COMMAND stage229_19_replay_divergence_tests)
+
+add_executable(stage229_21_workload_tests
+    tests/unit/stage229_21_workload_tests.cpp
+)
+target_include_directories(stage229_21_workload_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage229_21_workload_tests PRIVATE winios_core)
+winios_set_warnings(stage229_21_workload_tests)
+add_test(NAME stage229_21_workload_tests COMMAND stage229_21_workload_tests)
+
+add_executable(stage229_22_adversarial_tests
+    tests/unit/stage229_22_adversarial_tests.cpp
+)
+target_include_directories(stage229_22_adversarial_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage229_22_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage229_22_adversarial_tests)
+add_test(NAME stage229_22_adversarial_tests COMMAND stage229_22_adversarial_tests)
+
+add_executable(stage230_1_process_identity_tests
+    tests/unit/stage230_1_process_identity_tests.cpp
+)
+target_include_directories(stage230_1_process_identity_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage230_1_process_identity_tests PRIVATE winios_core)
+winios_set_warnings(stage230_1_process_identity_tests)
+add_test(NAME stage230_1_process_identity_tests COMMAND stage230_1_process_identity_tests)
+
+add_executable(stage230_4_package_v3_tests
+    tests/unit/stage230_4_package_v3_tests.cpp
+)
+target_include_directories(stage230_4_package_v3_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage230_4_package_v3_tests PRIVATE winios_core)
+winios_set_warnings(stage230_4_package_v3_tests)
+add_test(NAME stage230_4_package_v3_tests COMMAND stage230_4_package_v3_tests)
+
+add_executable(stage230_9_launch_pipeline_tests
+    tests/unit/stage230_9_launch_pipeline_tests.cpp
+)
+target_include_directories(stage230_9_launch_pipeline_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage230_9_launch_pipeline_tests PRIVATE winios_core)
+winios_set_warnings(stage230_9_launch_pipeline_tests)
+add_test(NAME stage230_9_launch_pipeline_tests COMMAND stage230_9_launch_pipeline_tests)
+
+add_executable(stage230_10_app_cli_generator_tests
+    tests/unit/stage230_10_app_cli_generator_tests.cpp
+)
+target_include_directories(stage230_10_app_cli_generator_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage230_10_app_cli_generator_tests PRIVATE winios_core)
+winios_set_warnings(stage230_10_app_cli_generator_tests)
+add_test(NAME stage230_10_app_cli_generator_tests COMMAND stage230_10_app_cli_generator_tests)
+
+add_executable(stage230_14_debugger_workflow_tests
+    tests/unit/stage230_14_debugger_workflow_tests.cpp
+)
+target_include_directories(stage230_14_debugger_workflow_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage230_14_debugger_workflow_tests PRIVATE winios_core)
+winios_set_warnings(stage230_14_debugger_workflow_tests)
+add_test(NAME stage230_14_debugger_workflow_tests COMMAND stage230_14_debugger_workflow_tests)
+
+add_executable(stage230_15_profiler_tests
+    tests/unit/stage230_15_profiler_tests.cpp
+)
+target_include_directories(stage230_15_profiler_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage230_15_profiler_tests PRIVATE winios_core)
+winios_set_warnings(stage230_15_profiler_tests)
+add_test(NAME stage230_15_profiler_tests COMMAND stage230_15_profiler_tests)
+
+add_executable(stage230_16_compat_framework_tests
+    tests/unit/stage230_16_compat_framework_tests.cpp
+)
+target_include_directories(stage230_16_compat_framework_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage230_16_compat_framework_tests PRIVATE winios_core)
+winios_set_warnings(stage230_16_compat_framework_tests)
+add_test(NAME stage230_16_compat_framework_tests COMMAND stage230_16_compat_framework_tests)
+
+add_executable(stage230_17_abi_compat_tests
+    tests/unit/stage230_17_abi_compat_tests.cpp
+)
+target_include_directories(stage230_17_abi_compat_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage230_17_abi_compat_tests PRIVATE winios_core)
+winios_set_warnings(stage230_17_abi_compat_tests)
+add_test(NAME stage230_17_abi_compat_tests COMMAND stage230_17_abi_compat_tests)
+
+add_executable(stage230_18_session_controller_tests
+    tests/unit/stage230_18_session_controller_tests.cpp
+)
+target_include_directories(stage230_18_session_controller_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage230_18_session_controller_tests PRIVATE winios_core)
+winios_set_warnings(stage230_18_session_controller_tests)
+add_test(NAME stage230_18_session_controller_tests COMMAND stage230_18_session_controller_tests)
+
+add_executable(stage230_19_ipc_workflow_tests
+    tests/unit/stage230_19_ipc_workflow_tests.cpp
+)
+target_include_directories(stage230_19_ipc_workflow_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage230_19_ipc_workflow_tests PRIVATE winios_core)
+winios_set_warnings(stage230_19_ipc_workflow_tests)
+add_test(NAME stage230_19_ipc_workflow_tests COMMAND stage230_19_ipc_workflow_tests)
+
+add_executable(stage230_20_doc_association_tests
+    tests/unit/stage230_20_doc_association_tests.cpp
+)
+target_include_directories(stage230_20_doc_association_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage230_20_doc_association_tests PRIVATE winios_core)
+winios_set_warnings(stage230_20_doc_association_tests)
+add_test(NAME stage230_20_doc_association_tests COMMAND stage230_20_doc_association_tests)
+
+add_executable(stage230_21_e2e_developer_workflow_tests
+    tests/unit/stage230_21_e2e_developer_workflow_tests.cpp
+)
+target_include_directories(stage230_21_e2e_developer_workflow_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage230_21_e2e_developer_workflow_tests PRIVATE winios_core)
+winios_set_warnings(stage230_21_e2e_developer_workflow_tests)
+add_test(NAME stage230_21_e2e_developer_workflow_tests COMMAND stage230_21_e2e_developer_workflow_tests)
+
+add_executable(stage230_22_adversarial_boundary_tests
+    tests/unit/stage230_22_adversarial_boundary_tests.cpp
+)
+target_include_directories(stage230_22_adversarial_boundary_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage230_22_adversarial_boundary_tests PRIVATE winios_core)
+winios_set_warnings(stage230_22_adversarial_boundary_tests)
+add_test(NAME stage230_22_adversarial_boundary_tests COMMAND stage230_22_adversarial_boundary_tests)
+
+# ==============================================================================
+# Campaign 231: Package Authenticity, Transactional Runtime, ABI Conformance & Reproducible Developer Toolchain
+# ==============================================================================
+
+add_executable(stage231_2_security_primitives_tests
+    tests/unit/stage231_2_security_primitives_tests.cpp
+)
+target_include_directories(stage231_2_security_primitives_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage231_2_security_primitives_tests PRIVATE winios_core)
+winios_set_warnings(stage231_2_security_primitives_tests)
+add_test(NAME stage231_2_security_primitives_tests COMMAND stage231_2_security_primitives_tests)
+
+add_executable(stage231_4_trust_store_tests
+    tests/unit/stage231_4_trust_store_tests.cpp
+)
+target_include_directories(stage231_4_trust_store_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage231_4_trust_store_tests PRIVATE winios_core)
+winios_set_warnings(stage231_4_trust_store_tests)
+add_test(NAME stage231_4_trust_store_tests COMMAND stage231_4_trust_store_tests)
+
+add_executable(stage231_5_parser_hardening_tests
+    tests/unit/stage231_5_parser_hardening_tests.cpp
+)
+target_include_directories(stage231_5_parser_hardening_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage231_5_parser_hardening_tests PRIVATE winios_core)
+winios_set_warnings(stage231_5_parser_hardening_tests)
+add_test(NAME stage231_5_parser_hardening_tests COMMAND stage231_5_parser_hardening_tests)
+
+add_executable(stage231_6_canonical_path_tests
+    tests/unit/stage231_6_canonical_path_tests.cpp
+)
+target_include_directories(stage231_6_canonical_path_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage231_6_canonical_path_tests PRIVATE winios_core)
+winios_set_warnings(stage231_6_canonical_path_tests)
+add_test(NAME stage231_6_canonical_path_tests COMMAND stage231_6_canonical_path_tests)
+
+add_executable(stage231_7_crash_consistent_installer_tests
+    tests/unit/stage231_7_crash_consistent_installer_tests.cpp
+)
+target_include_directories(stage231_7_crash_consistent_installer_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage231_7_crash_consistent_installer_tests PRIVATE winios_core)
+winios_set_warnings(stage231_7_crash_consistent_installer_tests)
+add_test(NAME stage231_7_crash_consistent_installer_tests COMMAND stage231_7_crash_consistent_installer_tests)
+
+add_executable(stage231_8_recovery_reconciliation_tests
+    tests/unit/stage231_8_recovery_reconciliation_tests.cpp
+)
+target_include_directories(stage231_8_recovery_reconciliation_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage231_8_recovery_reconciliation_tests PRIVATE winios_core)
+winios_set_warnings(stage231_8_recovery_reconciliation_tests)
+add_test(NAME stage231_8_recovery_reconciliation_tests COMMAND stage231_8_recovery_reconciliation_tests)
+
+add_executable(stage231_9_process_identity_hardening_tests
+    tests/unit/stage231_9_process_identity_hardening_tests.cpp
+)
+target_include_directories(stage231_9_process_identity_hardening_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage231_9_process_identity_hardening_tests PRIVATE winios_core)
+winios_set_warnings(stage231_9_process_identity_hardening_tests)
+add_test(NAME stage231_9_process_identity_hardening_tests COMMAND stage231_9_process_identity_hardening_tests)
+
+add_executable(stage231_10_ipc_token_security_tests
+    tests/unit/stage231_10_ipc_token_security_tests.cpp
+)
+target_include_directories(stage231_10_ipc_token_security_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage231_10_ipc_token_security_tests PRIVATE winios_core)
+winios_set_warnings(stage231_10_ipc_token_security_tests)
+add_test(NAME stage231_10_ipc_token_security_tests COMMAND stage231_10_ipc_token_security_tests)
+
+add_executable(stage231_11_doc_grant_security_tests
+    tests/unit/stage231_11_doc_grant_security_tests.cpp
+)
+target_include_directories(stage231_11_doc_grant_security_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage231_11_doc_grant_security_tests PRIVATE winios_core)
+winios_set_warnings(stage231_11_doc_grant_security_tests)
+add_test(NAME stage231_11_doc_grant_security_tests COMMAND stage231_11_doc_grant_security_tests)
+
+add_executable(stage231_12_launch_transaction_tests
+    tests/unit/stage231_12_launch_transaction_tests.cpp
+)
+target_include_directories(stage231_12_launch_transaction_tests PRIVATE guest-sdk/include)
+target_link_libraries(stage231_12_launch_transaction_tests PRIVATE winios_core)
+winios_set_warnings(stage231_12_launch_transaction_tests)
+add_test(NAME stage231_12_launch_transaction_tests COMMAND stage231_12_launch_transaction_tests)
+
+add_executable(stage231_13_abi_conformance_tests
+    tests/unit/stage231_13_abi_conformance_tests.cpp
+)
+target_include_directories(stage231_13_abi_conformance_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage231_13_abi_conformance_tests PRIVATE winios_core)
+winios_set_warnings(stage231_13_abi_conformance_tests)
+add_test(NAME stage231_13_abi_conformance_tests COMMAND stage231_13_abi_conformance_tests)
+
+add_executable(stage231_14_syscall_boundary_tests
+    tests/unit/stage231_14_syscall_boundary_tests.cpp
+)
+target_include_directories(stage231_14_syscall_boundary_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage231_14_syscall_boundary_tests PRIVATE winios_core)
+winios_set_warnings(stage231_14_syscall_boundary_tests)
+add_test(NAME stage231_14_syscall_boundary_tests COMMAND stage231_14_syscall_boundary_tests)
+
+add_executable(stage231_15_macho_format_tests
+    tests/unit/stage231_15_macho_format_tests.cpp
+)
+target_include_directories(stage231_15_macho_format_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage231_15_macho_format_tests PRIVATE winios_core)
+winios_set_warnings(stage231_15_macho_format_tests)
+add_test(NAME stage231_15_macho_format_tests COMMAND stage231_15_macho_format_tests)
+
+add_executable(stage231_16_reproducible_build_tests
+    tests/unit/stage231_16_reproducible_build_tests.cpp
+)
+target_include_directories(stage231_16_reproducible_build_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage231_16_reproducible_build_tests PRIVATE winios_core)
+winios_set_warnings(stage231_16_reproducible_build_tests)
+add_test(NAME stage231_16_reproducible_build_tests COMMAND stage231_16_reproducible_build_tests)
+
+add_executable(stage231_17_cli_security_tests
+    tests/unit/stage231_17_cli_security_tests.cpp
+)
+target_include_directories(stage231_17_cli_security_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage231_17_cli_security_tests PRIVATE winios_core)
+winios_set_warnings(stage231_17_cli_security_tests)
+add_test(NAME stage231_17_cli_security_tests COMMAND stage231_17_cli_security_tests)
+
+add_executable(stage231_18_generator_validation_tests
+    tests/unit/stage231_18_generator_validation_tests.cpp
+)
+target_include_directories(stage231_18_generator_validation_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage231_18_generator_validation_tests PRIVATE winios_core)
+winios_set_warnings(stage231_18_generator_validation_tests)
+add_test(NAME stage231_18_generator_validation_tests COMMAND stage231_18_generator_validation_tests)
+
+add_executable(stage231_19_debugger_profiler_tests
+    tests/unit/stage231_19_debugger_profiler_tests.cpp
+)
+target_include_directories(stage231_19_debugger_profiler_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage231_19_debugger_profiler_tests PRIVATE winios_core)
+winios_set_warnings(stage231_19_debugger_profiler_tests)
+add_test(NAME stage231_19_debugger_profiler_tests COMMAND stage231_19_debugger_profiler_tests)
+
+add_executable(stage231_20_resource_isolation_tests
+    tests/unit/stage231_20_resource_isolation_tests.cpp
+)
+target_include_directories(stage231_20_resource_isolation_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage231_20_resource_isolation_tests PRIVATE winios_core)
+winios_set_warnings(stage231_20_resource_isolation_tests)
+add_test(NAME stage231_20_resource_isolation_tests COMMAND stage231_20_resource_isolation_tests)
+
+add_executable(stage231_21_e2e_ecosystem_tests
+    tests/unit/stage231_21_e2e_ecosystem_tests.cpp
+)
+target_include_directories(stage231_21_e2e_ecosystem_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage231_21_e2e_ecosystem_tests PRIVATE winios_core)
+winios_set_warnings(stage231_21_e2e_ecosystem_tests)
+add_test(NAME stage231_21_e2e_ecosystem_tests COMMAND stage231_21_e2e_ecosystem_tests)
+
+add_executable(stage231_22_adversarial_suite_tests
+    tests/unit/stage231_22_adversarial_suite_tests.cpp
+)
+target_include_directories(stage231_22_adversarial_suite_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage231_22_adversarial_suite_tests PRIVATE winios_core)
+winios_set_warnings(stage231_22_adversarial_suite_tests)
+add_test(NAME stage231_22_adversarial_suite_tests COMMAND stage231_22_adversarial_suite_tests)
+
+add_executable(stage232_4_asymmetric_signatures_tests
+    tests/unit/stage232_4_asymmetric_signatures_tests.cpp
+)
+target_include_directories(stage232_4_asymmetric_signatures_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage232_4_asymmetric_signatures_tests PRIVATE winios_core)
+winios_set_warnings(stage232_4_asymmetric_signatures_tests)
+add_test(NAME stage232_4_asymmetric_signatures_tests COMMAND stage232_4_asymmetric_signatures_tests)
+
+add_executable(stage232_5_key_storage_tests
+    tests/unit/stage232_5_key_storage_tests.cpp
+)
+target_include_directories(stage232_5_key_storage_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage232_5_key_storage_tests PRIVATE winios_core)
+winios_set_warnings(stage232_5_key_storage_tests)
+add_test(NAME stage232_5_key_storage_tests COMMAND stage232_5_key_storage_tests)
+
+add_executable(stage232_6_trust_store_tests
+    tests/unit/stage232_6_trust_store_tests.cpp
+)
+target_include_directories(stage232_6_trust_store_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage232_6_trust_store_tests PRIVATE winios_core)
+winios_set_warnings(stage232_6_trust_store_tests)
+add_test(NAME stage232_6_trust_store_tests COMMAND stage232_6_trust_store_tests)
+
+add_executable(stage232_7_wiosauth_v2_tests
+    tests/unit/stage232_7_wiosauth_v2_tests.cpp
+)
+target_include_directories(stage232_7_wiosauth_v2_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage232_7_wiosauth_v2_tests PRIVATE winios_core)
+winios_set_warnings(stage232_7_wiosauth_v2_tests)
+add_test(NAME stage232_7_wiosauth_v2_tests COMMAND stage232_7_wiosauth_v2_tests)
+
+add_executable(stage232_8_signing_cli_tests
+    tests/unit/stage232_8_signing_cli_tests.cpp
+)
+target_include_directories(stage232_8_signing_cli_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage232_8_signing_cli_tests PRIVATE winios_core)
+winios_set_warnings(stage232_8_signing_cli_tests)
+add_test(NAME stage232_8_signing_cli_tests COMMAND stage232_8_signing_cli_tests)
+
+add_executable(stage232_9_canonical_package_tests
+    tests/unit/stage232_9_canonical_package_tests.cpp
+)
+target_include_directories(stage232_9_canonical_package_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage232_9_canonical_package_tests PRIVATE winios_core)
+winios_set_warnings(stage232_9_canonical_package_tests)
+add_test(NAME stage232_9_canonical_package_tests COMMAND stage232_9_canonical_package_tests)
+
+add_executable(stage232_11_hardened_path_validator_tests
+    tests/unit/stage232_11_hardened_path_validator_tests.cpp
+)
+target_include_directories(stage232_11_hardened_path_validator_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage232_11_hardened_path_validator_tests PRIVATE winios_core)
+winios_set_warnings(stage232_11_hardened_path_validator_tests)
+add_test(NAME stage232_11_hardened_path_validator_tests COMMAND stage232_11_hardened_path_validator_tests)
+
+add_executable(stage232_13_crash_recovery_tests
+    tests/unit/stage232_13_crash_recovery_tests.cpp
+)
+target_include_directories(stage232_13_crash_recovery_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage232_13_crash_recovery_tests PRIVATE winios_core)
+winios_set_warnings(stage232_13_crash_recovery_tests)
+add_test(NAME stage232_13_crash_recovery_tests COMMAND stage232_13_crash_recovery_tests)
+
+add_executable(stage232_15_syscall_memory_tests
+    tests/unit/stage232_15_syscall_memory_tests.cpp
+)
+target_include_directories(stage232_15_syscall_memory_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage232_15_syscall_memory_tests PRIVATE winios_core)
+winios_set_warnings(stage232_15_syscall_memory_tests)
+add_test(NAME stage232_15_syscall_memory_tests COMMAND stage232_15_syscall_memory_tests)
+
+add_executable(stage232_16_process_capability_tests
+    tests/unit/stage232_16_process_capability_tests.cpp
+)
+target_include_directories(stage232_16_process_capability_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage232_16_process_capability_tests PRIVATE winios_core)
+winios_set_warnings(stage232_16_process_capability_tests)
+add_test(NAME stage232_16_process_capability_tests COMMAND stage232_16_process_capability_tests)
+
+add_executable(stage232_17_document_security_tests
+    tests/unit/stage232_17_document_security_tests.cpp
+)
+target_include_directories(stage232_17_document_security_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage232_17_document_security_tests PRIVATE winios_core)
+winios_set_warnings(stage232_17_document_security_tests)
+add_test(NAME stage232_17_document_security_tests COMMAND stage232_17_document_security_tests)
+
+add_executable(stage232_18_launch_transaction_tests
+    tests/unit/stage232_18_launch_transaction_tests.cpp
+)
+target_include_directories(stage232_18_launch_transaction_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage232_18_launch_transaction_tests PRIVATE winios_core)
+winios_set_warnings(stage232_18_launch_transaction_tests)
+add_test(NAME stage232_18_launch_transaction_tests COMMAND stage232_18_launch_transaction_tests)
+
+add_executable(stage232_19_macho_wx_tests
+    tests/unit/stage232_19_macho_wx_tests.cpp
+)
+target_include_directories(stage232_19_macho_wx_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage232_19_macho_wx_tests PRIVATE winios_core)
+winios_set_warnings(stage232_19_macho_wx_tests)
+add_test(NAME stage232_19_macho_wx_tests COMMAND stage232_19_macho_wx_tests)
+
+add_executable(stage232_20_build_signing_pipeline_tests
+    tests/unit/stage232_20_build_signing_pipeline_tests.cpp
+)
+target_include_directories(stage232_20_build_signing_pipeline_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage232_20_build_signing_pipeline_tests PRIVATE winios_core)
+winios_set_warnings(stage232_20_build_signing_pipeline_tests)
+add_test(NAME stage232_20_build_signing_pipeline_tests COMMAND stage232_20_build_signing_pipeline_tests)
+
+add_executable(stage232_21_e2e_workflow_tests
+    tests/unit/stage232_21_e2e_workflow_tests.cpp
+)
+target_include_directories(stage232_21_e2e_workflow_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage232_21_e2e_workflow_tests PRIVATE winios_core)
+winios_set_warnings(stage232_21_e2e_workflow_tests)
+add_test(NAME stage232_21_e2e_workflow_tests COMMAND stage232_21_e2e_workflow_tests)
+
+add_executable(stage232_22_adversarial_security_tests
+    tests/unit/stage232_22_adversarial_security_tests.cpp
+)
+target_include_directories(stage232_22_adversarial_security_tests PRIVATE include guest-sdk/include)
+target_link_libraries(stage232_22_adversarial_security_tests PRIVATE winios_core)
+winios_set_warnings(stage232_22_adversarial_security_tests)
+add_test(NAME stage232_22_adversarial_security_tests COMMAND stage232_22_adversarial_security_tests)
+
+# --- Campaign 233 ---
+add_executable(stage233_3_ed25519_conformance_tests
+    tests/unit/stage233_3_ed25519_conformance_tests.cpp
+)
+target_include_directories(stage233_3_ed25519_conformance_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage233_3_ed25519_conformance_tests PRIVATE winios_core)
+winios_set_warnings(stage233_3_ed25519_conformance_tests)
+add_test(NAME stage233_3_ed25519_conformance_tests COMMAND stage233_3_ed25519_conformance_tests)
+
+add_executable(stage233_5_keystore_security_tests
+    tests/unit/stage233_5_keystore_security_tests.cpp
+)
+target_include_directories(stage233_5_keystore_security_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage233_5_keystore_security_tests PRIVATE winios_core)
+winios_set_warnings(stage233_5_keystore_security_tests)
+add_test(NAME stage233_5_keystore_security_tests COMMAND stage233_5_keystore_security_tests)
+
+add_executable(stage233_6_trust_chain_tests
+    tests/unit/stage233_6_trust_chain_tests.cpp
+)
+target_include_directories(stage233_6_trust_chain_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage233_6_trust_chain_tests PRIVATE winios_core)
+winios_set_warnings(stage233_6_trust_chain_tests)
+add_test(NAME stage233_6_trust_chain_tests COMMAND stage233_6_trust_chain_tests)
+
+add_executable(stage233_7_wiosauth_conformance_tests
+    tests/unit/stage233_7_wiosauth_conformance_tests.cpp
+)
+target_include_directories(stage233_7_wiosauth_conformance_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage233_7_wiosauth_conformance_tests PRIVATE winios_core)
+winios_set_warnings(stage233_7_wiosauth_conformance_tests)
+add_test(NAME stage233_7_wiosauth_conformance_tests COMMAND stage233_7_wiosauth_conformance_tests)
+
+add_executable(stage233_8_key_rotation_revocation_tests
+    tests/unit/stage233_8_key_rotation_revocation_tests.cpp
+)
+target_include_directories(stage233_8_key_rotation_revocation_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage233_8_key_rotation_revocation_tests PRIVATE winios_core)
+winios_set_warnings(stage233_8_key_rotation_revocation_tests)
+add_test(NAME stage233_8_key_rotation_revocation_tests COMMAND stage233_8_key_rotation_revocation_tests)
+
+add_executable(stage233_9_parser_canonicalization_tests
+    tests/unit/stage233_9_parser_canonicalization_tests.cpp
+)
+target_include_directories(stage233_9_parser_canonicalization_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage233_9_parser_canonicalization_tests PRIVATE winios_core)
+winios_set_warnings(stage233_9_parser_canonicalization_tests)
+add_test(NAME stage233_9_parser_canonicalization_tests COMMAND stage233_9_parser_canonicalization_tests)
+
+add_executable(stage233_11_hostile_filesystem_tests
+    tests/unit/stage233_11_hostile_filesystem_tests.cpp
+)
+target_include_directories(stage233_11_hostile_filesystem_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage233_11_hostile_filesystem_tests PRIVATE winios_core)
+winios_set_warnings(stage233_11_hostile_filesystem_tests)
+add_test(NAME stage233_11_hostile_filesystem_tests COMMAND stage233_11_hostile_filesystem_tests)
+
+add_executable(stage233_13_wal_durability_tests
+    tests/unit/stage233_13_wal_durability_tests.cpp
+)
+target_include_directories(stage233_13_wal_durability_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage233_13_wal_durability_tests PRIVATE winios_core)
+winios_set_warnings(stage233_13_wal_durability_tests)
+add_test(NAME stage233_13_wal_durability_tests COMMAND stage233_13_wal_durability_tests)
+
+add_executable(stage233_15_syscall_adversarial_tests
+    tests/unit/stage233_15_syscall_adversarial_tests.cpp
+)
+target_include_directories(stage233_15_syscall_adversarial_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage233_15_syscall_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage233_15_syscall_adversarial_tests)
+add_test(NAME stage233_15_syscall_adversarial_tests COMMAND stage233_15_syscall_adversarial_tests)
+
+add_executable(stage233_16_ipc_anti_replay_tests
+    tests/unit/stage233_16_ipc_anti_replay_tests.cpp
+)
+target_include_directories(stage233_16_ipc_anti_replay_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage233_16_ipc_anti_replay_tests PRIVATE winios_core)
+winios_set_warnings(stage233_16_ipc_anti_replay_tests)
+add_test(NAME stage233_16_ipc_anti_replay_tests COMMAND stage233_16_ipc_anti_replay_tests)
+
+add_executable(stage233_17_document_stream_race_tests
+    tests/unit/stage233_17_document_stream_race_tests.cpp
+)
+target_include_directories(stage233_17_document_stream_race_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage233_17_document_stream_race_tests PRIVATE winios_core)
+winios_set_warnings(stage233_17_document_stream_race_tests)
+add_test(NAME stage233_17_document_stream_race_tests COMMAND stage233_17_document_stream_race_tests)
+
+add_executable(stage233_18_launch_resource_tests
+    tests/unit/stage233_18_launch_resource_tests.cpp
+)
+target_include_directories(stage233_18_launch_resource_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage233_18_launch_resource_tests PRIVATE winios_core)
+winios_set_warnings(stage233_18_launch_resource_tests)
+add_test(NAME stage233_18_launch_resource_tests COMMAND stage233_18_launch_resource_tests)
+
+add_executable(stage233_19_macho_loader_tests
+    tests/unit/stage233_19_macho_loader_tests.cpp
+)
+target_include_directories(stage233_19_macho_loader_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage233_19_macho_loader_tests PRIVATE winios_core)
+winios_set_warnings(stage233_19_macho_loader_tests)
+add_test(NAME stage233_19_macho_loader_tests COMMAND stage233_19_macho_loader_tests)
+
+add_executable(stage233_20_security_fuzzing_tests
+    tests/unit/stage233_20_security_fuzzing_tests.cpp
+)
+target_include_directories(stage233_20_security_fuzzing_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage233_20_security_fuzzing_tests PRIVATE winios_core)
+winios_set_warnings(stage233_20_security_fuzzing_tests)
+add_test(NAME stage233_20_security_fuzzing_tests COMMAND stage233_20_security_fuzzing_tests)
+
+add_executable(stage233_21_e2e_security_workflow_tests
+    tests/unit/stage233_21_e2e_security_workflow_tests.cpp
+)
+target_include_directories(stage233_21_e2e_security_workflow_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage233_21_e2e_security_workflow_tests PRIVATE winios_core)
+winios_set_warnings(stage233_21_e2e_security_workflow_tests)
+add_test(NAME stage233_21_e2e_security_workflow_tests COMMAND stage233_21_e2e_security_workflow_tests)
+
+# --- Campaign 234 ---
+add_executable(stage234_2_ed25519_cross_validation_tests
+    tests/unit/stage234_2_ed25519_cross_validation_tests.cpp
+)
+target_include_directories(stage234_2_ed25519_cross_validation_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage234_2_ed25519_cross_validation_tests PRIVATE winios_core)
+winios_set_warnings(stage234_2_ed25519_cross_validation_tests)
+add_test(NAME stage234_2_ed25519_cross_validation_tests COMMAND stage234_2_ed25519_cross_validation_tests)
+
+add_executable(stage234_3_ed25519_negative_tests
+    tests/unit/stage234_3_ed25519_negative_tests.cpp
+)
+target_include_directories(stage234_3_ed25519_negative_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage234_3_ed25519_negative_tests PRIVATE winios_core)
+winios_set_warnings(stage234_3_ed25519_negative_tests)
+add_test(NAME stage234_3_ed25519_negative_tests COMMAND stage234_3_ed25519_negative_tests)
+
+add_executable(stage234_4_secret_memory_tests
+    tests/unit/stage234_4_secret_memory_tests.cpp
+)
+target_include_directories(stage234_4_secret_memory_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage234_4_secret_memory_tests PRIVATE winios_core)
+winios_set_warnings(stage234_4_secret_memory_tests)
+add_test(NAME stage234_4_secret_memory_tests COMMAND stage234_4_secret_memory_tests)
+
+add_executable(stage234_5_constant_time_tests
+    tests/unit/stage234_5_constant_time_tests.cpp
+)
+target_include_directories(stage234_5_constant_time_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage234_5_constant_time_tests PRIVATE winios_core)
+winios_set_warnings(stage234_5_constant_time_tests)
+add_test(NAME stage234_5_constant_time_tests COMMAND stage234_5_constant_time_tests)
+
+add_executable(stage234_6_keystore_threat_tests
+    tests/unit/stage234_6_keystore_threat_tests.cpp
+)
+target_include_directories(stage234_6_keystore_threat_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage234_6_keystore_threat_tests PRIVATE winios_core)
+winios_set_warnings(stage234_6_keystore_threat_tests)
+add_test(NAME stage234_6_keystore_threat_tests COMMAND stage234_6_keystore_threat_tests)
+
+add_executable(stage234_7_trust_chain_adversarial_tests
+    tests/unit/stage234_7_trust_chain_adversarial_tests.cpp
+)
+target_include_directories(stage234_7_trust_chain_adversarial_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage234_7_trust_chain_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage234_7_trust_chain_adversarial_tests)
+add_test(NAME stage234_7_trust_chain_adversarial_tests COMMAND stage234_7_trust_chain_adversarial_tests)
+
+add_executable(stage234_8_wiosauth_coverage_tests
+    tests/unit/stage234_8_wiosauth_coverage_tests.cpp
+)
+target_include_directories(stage234_8_wiosauth_coverage_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage234_8_wiosauth_coverage_tests PRIVATE winios_core)
+winios_set_warnings(stage234_8_wiosauth_coverage_tests)
+add_test(NAME stage234_8_wiosauth_coverage_tests COMMAND stage234_8_wiosauth_coverage_tests)
+
+add_executable(stage234_9_package_parser_limits_tests
+    tests/unit/stage234_9_package_parser_limits_tests.cpp
+)
+target_include_directories(stage234_9_package_parser_limits_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage234_9_package_parser_limits_tests PRIVATE winios_core)
+winios_set_warnings(stage234_9_package_parser_limits_tests)
+add_test(NAME stage234_9_package_parser_limits_tests COMMAND stage234_9_package_parser_limits_tests)
+
+add_executable(stage234_11_filesystem_race_tests
+    tests/unit/stage234_11_filesystem_race_tests.cpp
+)
+target_include_directories(stage234_11_filesystem_race_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage234_11_filesystem_race_tests PRIVATE winios_core)
+winios_set_warnings(stage234_11_filesystem_race_tests)
+add_test(NAME stage234_11_filesystem_race_tests COMMAND stage234_11_filesystem_race_tests)
+
+add_executable(stage234_12_wal_state_machine_audit_tests
+    tests/unit/stage234_12_wal_state_machine_audit_tests.cpp
+)
+target_include_directories(stage234_12_wal_state_machine_audit_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage234_12_wal_state_machine_audit_tests PRIVATE winios_core)
+winios_set_warnings(stage234_12_wal_state_machine_audit_tests)
+add_test(NAME stage234_12_wal_state_machine_audit_tests COMMAND stage234_12_wal_state_machine_audit_tests)
+
+add_executable(stage234_14_wal_recovery_adversarial_tests
+    tests/unit/stage234_14_wal_recovery_adversarial_tests.cpp
+)
+target_include_directories(stage234_14_wal_recovery_adversarial_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage234_14_wal_recovery_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage234_14_wal_recovery_adversarial_tests)
+add_test(NAME stage234_14_wal_recovery_adversarial_tests COMMAND stage234_14_wal_recovery_adversarial_tests)
+
+add_executable(stage234_16_syscall_matrix_tests
+    tests/unit/stage234_16_syscall_matrix_tests.cpp
+)
+target_include_directories(stage234_16_syscall_matrix_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage234_16_syscall_matrix_tests PRIVATE winios_core)
+winios_set_warnings(stage234_16_syscall_matrix_tests)
+add_test(NAME stage234_16_syscall_matrix_tests COMMAND stage234_16_syscall_matrix_tests)
+
+add_executable(stage234_17_ipc_concurrency_tests
+    tests/unit/stage234_17_ipc_concurrency_tests.cpp
+)
+target_include_directories(stage234_17_ipc_concurrency_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage234_17_ipc_concurrency_tests PRIVATE winios_core)
+winios_set_warnings(stage234_17_ipc_concurrency_tests)
+add_test(NAME stage234_17_ipc_concurrency_tests COMMAND stage234_17_ipc_concurrency_tests)
+
+add_executable(stage234_18_document_grant_lifetime_tests
+    tests/unit/stage234_18_document_grant_lifetime_tests.cpp
+)
+target_include_directories(stage234_18_document_grant_lifetime_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage234_18_document_grant_lifetime_tests PRIVATE winios_core)
+winios_set_warnings(stage234_18_document_grant_lifetime_tests)
+add_test(NAME stage234_18_document_grant_lifetime_tests COMMAND stage234_18_document_grant_lifetime_tests)
+
+add_executable(stage234_19_launch_transaction_tests
+    tests/unit/stage234_19_launch_transaction_tests.cpp
+)
+target_include_directories(stage234_19_launch_transaction_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage234_19_launch_transaction_tests PRIVATE winios_core)
+winios_set_warnings(stage234_19_launch_transaction_tests)
+add_test(NAME stage234_19_launch_transaction_tests COMMAND stage234_19_launch_transaction_tests)
+
+add_executable(stage234_20_macho_mapping_tests
+    tests/unit/stage234_20_macho_mapping_tests.cpp
+)
+target_include_directories(stage234_20_macho_mapping_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage234_20_macho_mapping_tests PRIVATE winios_core)
+winios_set_warnings(stage234_20_macho_mapping_tests)
+add_test(NAME stage234_20_macho_mapping_tests COMMAND stage234_20_macho_mapping_tests)
+
+add_executable(stage234_21_fuzzing_infrastructure_tests
+    tests/unit/stage234_21_fuzzing_infrastructure_tests.cpp
+)
+target_include_directories(stage234_21_fuzzing_infrastructure_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage234_21_fuzzing_infrastructure_tests PRIVATE winios_core)
+winios_set_warnings(stage234_21_fuzzing_infrastructure_tests)
+add_test(NAME stage234_21_fuzzing_infrastructure_tests COMMAND stage234_21_fuzzing_infrastructure_tests)
+
+add_executable(stage234_22_cross_subsystem_integration_tests
+    tests/unit/stage234_22_cross_subsystem_integration_tests.cpp
+)
+target_include_directories(stage234_22_cross_subsystem_integration_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage234_22_cross_subsystem_integration_tests PRIVATE winios_core)
+winios_set_warnings(stage234_22_cross_subsystem_integration_tests)
+add_test(NAME stage234_22_cross_subsystem_integration_tests COMMAND stage234_22_cross_subsystem_integration_tests)
+
+# -----------------------------------------------------------------------------
+# Campaign 235: Constant-Time Cryptography & Hardened Filesystem Confinement
+# -----------------------------------------------------------------------------
+add_executable(stage235_3_constant_time_scalar_tests
+    tests/unit/stage235_3_constant_time_scalar_tests.cpp
+)
+target_include_directories(stage235_3_constant_time_scalar_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage235_3_constant_time_scalar_tests PRIVATE winios_core)
+winios_set_warnings(stage235_3_constant_time_scalar_tests)
+add_test(NAME stage235_3_constant_time_scalar_tests COMMAND stage235_3_constant_time_scalar_tests)
+
+add_executable(stage235_4_ed25519_differential_tests
+    tests/unit/stage235_4_ed25519_differential_tests.cpp
+)
+target_include_directories(stage235_4_ed25519_differential_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage235_4_ed25519_differential_tests PRIVATE winios_core)
+winios_set_warnings(stage235_4_ed25519_differential_tests)
+add_test(NAME stage235_4_ed25519_differential_tests COMMAND stage235_4_ed25519_differential_tests)
+
+add_executable(stage235_5_timing_evidence_tests
+    tests/unit/stage235_5_timing_evidence_tests.cpp
+)
+target_include_directories(stage235_5_timing_evidence_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage235_5_timing_evidence_tests PRIVATE winios_core)
+winios_set_warnings(stage235_5_timing_evidence_tests)
+add_test(NAME stage235_5_timing_evidence_tests COMMAND stage235_5_timing_evidence_tests)
+set_tests_properties(stage235_5_timing_evidence_tests PROPERTIES TIMEOUT 180)
+
+add_executable(stage235_6_secret_lifetime_tests
+    tests/unit/stage235_6_secret_lifetime_tests.cpp
+)
+target_include_directories(stage235_6_secret_lifetime_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage235_6_secret_lifetime_tests PRIVATE winios_core)
+winios_set_warnings(stage235_6_secret_lifetime_tests)
+add_test(NAME stage235_6_secret_lifetime_tests COMMAND stage235_6_secret_lifetime_tests)
+
+add_executable(stage235_9_filesystem_race_tests
+    tests/unit/stage235_9_filesystem_race_tests.cpp
+)
+target_include_directories(stage235_9_filesystem_race_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage235_9_filesystem_race_tests PRIVATE winios_core)
+winios_set_warnings(stage235_9_filesystem_race_tests)
+add_test(NAME stage235_9_filesystem_race_tests COMMAND stage235_9_filesystem_race_tests)
+
+add_executable(stage235_11_installer_confinement_tests
+    tests/unit/stage235_11_installer_confinement_tests.cpp
+)
+target_include_directories(stage235_11_installer_confinement_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage235_11_installer_confinement_tests PRIVATE winios_core)
+winios_set_warnings(stage235_11_installer_confinement_tests)
+add_test(NAME stage235_11_installer_confinement_tests COMMAND stage235_11_installer_confinement_tests)
+
+add_executable(stage235_12_wal_revalidation_tests
+    tests/unit/stage235_12_wal_revalidation_tests.cpp
+)
+target_include_directories(stage235_12_wal_revalidation_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage235_12_wal_revalidation_tests PRIVATE winios_core)
+winios_set_warnings(stage235_12_wal_revalidation_tests)
+add_test(NAME stage235_12_wal_revalidation_tests COMMAND stage235_12_wal_revalidation_tests)
+
+add_executable(stage235_14_guest_memory_mapping_tests
+    tests/unit/stage235_14_guest_memory_mapping_tests.cpp
+)
+target_include_directories(stage235_14_guest_memory_mapping_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage235_14_guest_memory_mapping_tests PRIVATE winios_core)
+winios_set_warnings(stage235_14_guest_memory_mapping_tests)
+add_test(NAME stage235_14_guest_memory_mapping_tests COMMAND stage235_14_guest_memory_mapping_tests)
+
+add_executable(stage235_15_syscall_completeness_tests
+    tests/unit/stage235_15_syscall_completeness_tests.cpp
+)
+target_include_directories(stage235_15_syscall_completeness_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage235_15_syscall_completeness_tests PRIVATE winios_core)
+winios_set_warnings(stage235_15_syscall_completeness_tests)
+add_test(NAME stage235_15_syscall_completeness_tests COMMAND stage235_15_syscall_completeness_tests)
+
+add_executable(stage235_16_ipc_identity_tests
+    tests/unit/stage235_16_ipc_identity_tests.cpp
+)
+target_include_directories(stage235_16_ipc_identity_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage235_16_ipc_identity_tests PRIVATE winios_core)
+winios_set_warnings(stage235_16_ipc_identity_tests)
+add_test(NAME stage235_16_ipc_identity_tests COMMAND stage235_16_ipc_identity_tests)
+
+add_executable(stage235_17_document_concurrency_tests
+    tests/unit/stage235_17_document_concurrency_tests.cpp
+)
+target_include_directories(stage235_17_document_concurrency_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage235_17_document_concurrency_tests PRIVATE winios_core)
+winios_set_warnings(stage235_17_document_concurrency_tests)
+add_test(NAME stage235_17_document_concurrency_tests COMMAND stage235_17_document_concurrency_tests)
+
+add_executable(stage235_18_launch_ownership_tests
+    tests/unit/stage235_18_launch_ownership_tests.cpp
+)
+target_include_directories(stage235_18_launch_ownership_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage235_18_launch_ownership_tests PRIVATE winios_core)
+winios_set_warnings(stage235_18_launch_ownership_tests)
+add_test(NAME stage235_18_launch_ownership_tests COMMAND stage235_18_launch_ownership_tests)
+
+add_executable(stage235_19_macho_wx_tests
+    tests/unit/stage235_19_macho_wx_tests.cpp
+)
+target_include_directories(stage235_19_macho_wx_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage235_19_macho_wx_tests PRIVATE winios_core)
+winios_set_warnings(stage235_19_macho_wx_tests)
+add_test(NAME stage235_19_macho_wx_tests COMMAND stage235_19_macho_wx_tests)
+
+add_executable(stage235_20_fuzzing_tests
+    tests/unit/stage235_20_fuzzing_tests.cpp
+)
+target_include_directories(stage235_20_fuzzing_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage235_20_fuzzing_tests PRIVATE winios_core)
+winios_set_warnings(stage235_20_fuzzing_tests)
+add_test(NAME stage235_20_fuzzing_tests COMMAND stage235_20_fuzzing_tests)
+
+add_executable(stage235_21_security_integration_tests
+    tests/unit/stage235_21_security_integration_tests.cpp
+)
+target_include_directories(stage235_21_security_integration_tests PRIVATE include guest-sdk/include src)
+target_link_libraries(stage235_21_security_integration_tests PRIVATE winios_core)
+winios_set_warnings(stage235_21_security_integration_tests)
+add_test(NAME stage235_21_security_integration_tests COMMAND stage235_21_security_integration_tests)
+
+# -----------------------------------------------------------------------------
+# Campaign 238 Tests: Post-Closure Correctness & Hardening Suites
+# -----------------------------------------------------------------------------
+add_executable(stage238_3_assertion_framework_tests
+    tests/unit/stage238_3_assertion_framework_tests.cpp
+)
+target_include_directories(stage238_3_assertion_framework_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage238_3_assertion_framework_tests PRIVATE winios_core)
+winios_set_warnings(stage238_3_assertion_framework_tests)
+add_test(NAME stage238_3_assertion_framework_tests COMMAND stage238_3_assertion_framework_tests)
+
+add_executable(stage238_5_syscall508_adversarial_tests
+    tests/unit/stage238_5_syscall508_adversarial_tests.cpp
+)
+target_include_directories(stage238_5_syscall508_adversarial_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage238_5_syscall508_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage238_5_syscall508_adversarial_tests)
+add_test(NAME stage238_5_syscall508_adversarial_tests COMMAND stage238_5_syscall508_adversarial_tests)
+
+add_executable(stage238_6_window_creation_pointer_safety_tests
+    tests/unit/stage238_6_window_creation_pointer_safety_tests.cpp
+)
+target_include_directories(stage238_6_window_creation_pointer_safety_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage238_6_window_creation_pointer_safety_tests PRIVATE winios_core)
+winios_set_warnings(stage238_6_window_creation_pointer_safety_tests)
+add_test(NAME stage238_6_window_creation_pointer_safety_tests COMMAND stage238_6_window_creation_pointer_safety_tests)
+
+add_executable(stage238_7_address_space_policy_tests
+    tests/unit/stage238_7_address_space_policy_tests.cpp
+)
+target_include_directories(stage238_7_address_space_policy_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage238_7_address_space_policy_tests PRIVATE winios_core)
+winios_set_warnings(stage238_7_address_space_policy_tests)
+add_test(NAME stage238_7_address_space_policy_tests COMMAND stage238_7_address_space_policy_tests)
+
+add_executable(stage238_9_ui_rendering_correctness_tests
+    tests/unit/stage238_9_ui_rendering_correctness_tests.cpp
+    guest-sdk/lib/winios_runtime.c
+)
+target_compile_definitions(stage238_9_ui_rendering_correctness_tests PRIVATE WINIOS_HOST_TEST_OVERRIDE=1)
+target_include_directories(stage238_9_ui_rendering_correctness_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage238_9_ui_rendering_correctness_tests PRIVATE winios_core)
+winios_set_warnings(stage238_9_ui_rendering_correctness_tests)
+add_test(NAME stage238_9_ui_rendering_correctness_tests COMMAND stage238_9_ui_rendering_correctness_tests)
+
+add_executable(stage238_11_session_parser_adversarial_tests
+    tests/unit/stage238_11_session_parser_adversarial_tests.cpp
+)
+target_include_directories(stage238_11_session_parser_adversarial_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage238_11_session_parser_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage238_11_session_parser_adversarial_tests)
+add_test(NAME stage238_11_session_parser_adversarial_tests COMMAND stage238_11_session_parser_adversarial_tests)
+
+add_executable(stage238_13_ipc_concurrency_anti_replay_tests
+    tests/unit/stage238_13_ipc_concurrency_anti_replay_tests.cpp
+)
+target_include_directories(stage238_13_ipc_concurrency_anti_replay_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage238_13_ipc_concurrency_anti_replay_tests PRIVATE winios_core)
+winios_set_warnings(stage238_13_ipc_concurrency_anti_replay_tests)
+add_test(NAME stage238_13_ipc_concurrency_anti_replay_tests COMMAND stage238_13_ipc_concurrency_anti_replay_tests)
+
+add_executable(stage238_15_filesystem_confinement_adversarial_tests
+    tests/unit/stage238_15_filesystem_confinement_adversarial_tests.cpp
+)
+target_include_directories(stage238_15_filesystem_confinement_adversarial_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage238_15_filesystem_confinement_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage238_15_filesystem_confinement_adversarial_tests)
+add_test(NAME stage238_15_filesystem_confinement_adversarial_tests COMMAND stage238_15_filesystem_confinement_adversarial_tests)
+
+add_executable(stage238_16_wal_durability_crash_recovery_tests
+    tests/unit/stage238_16_wal_durability_crash_recovery_tests.cpp
+)
+target_include_directories(stage238_16_wal_durability_crash_recovery_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage238_16_wal_durability_crash_recovery_tests PRIVATE winios_core)
+winios_set_warnings(stage238_16_wal_durability_crash_recovery_tests)
+add_test(NAME stage238_16_wal_durability_crash_recovery_tests COMMAND stage238_16_wal_durability_crash_recovery_tests)
+
+# -----------------------------------------------------------------------------
+# Campaign 239 Tests: Guest Application Runtime V3, Lifecycle & Reliability
+# -----------------------------------------------------------------------------
+add_executable(stage239_3_runtime_lifecycle_state_machine_tests
+    tests/unit/stage239_3_runtime_lifecycle_state_machine_tests.cpp
+)
+target_include_directories(stage239_3_runtime_lifecycle_state_machine_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage239_3_runtime_lifecycle_state_machine_tests PRIVATE winios_core)
+winios_set_warnings(stage239_3_runtime_lifecycle_state_machine_tests)
+add_test(NAME stage239_3_runtime_lifecycle_state_machine_tests COMMAND stage239_3_runtime_lifecycle_state_machine_tests)
+
+add_executable(stage239_7_abi_negotiation_conformance_tests
+    tests/unit/stage239_7_abi_negotiation_conformance_tests.cpp
+)
+target_include_directories(stage239_7_abi_negotiation_conformance_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage239_7_abi_negotiation_conformance_tests PRIVATE winios_core)
+winios_set_warnings(stage239_7_abi_negotiation_conformance_tests)
+add_test(NAME stage239_7_abi_negotiation_conformance_tests COMMAND stage239_7_abi_negotiation_conformance_tests)
+
+add_executable(stage239_8_syscall_registry_contract_tests
+    tests/unit/stage239_8_syscall_registry_contract_tests.cpp
+)
+target_include_directories(stage239_8_syscall_registry_contract_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage239_8_syscall_registry_contract_tests PRIVATE winios_core)
+winios_set_warnings(stage239_8_syscall_registry_contract_tests)
+add_test(NAME stage239_8_syscall_registry_contract_tests COMMAND stage239_8_syscall_registry_contract_tests)
+
+add_executable(stage239_13_resource_budget_tests
+    tests/unit/stage239_13_resource_budget_tests.cpp
+)
+target_include_directories(stage239_13_resource_budget_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage239_13_resource_budget_tests PRIVATE winios_core)
+winios_set_warnings(stage239_13_resource_budget_tests)
+add_test(NAME stage239_13_resource_budget_tests COMMAND stage239_13_resource_budget_tests)
+
+add_executable(stage239_21_multi_app_workload_tests
+    tests/unit/stage239_21_multi_app_workload_tests.cpp
+)
+target_include_directories(stage239_21_multi_app_workload_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage239_21_multi_app_workload_tests PRIVATE winios_core)
+winios_set_warnings(stage239_21_multi_app_workload_tests)
+add_test(NAME stage239_21_multi_app_workload_tests COMMAND stage239_21_multi_app_workload_tests)
+
+# -----------------------------------------------------------------------------
+# Campaign 240 Tests: ARM64 Guest Execution, Mach-O Conformance & Runtime Validation
+# -----------------------------------------------------------------------------
+add_executable(stage240_2_macho_loader_conformance_tests
+    tests/unit/stage240_2_macho_loader_conformance_tests.cpp
+)
+target_include_directories(stage240_2_macho_loader_conformance_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage240_2_macho_loader_conformance_tests PRIVATE winios_core)
+winios_set_warnings(stage240_2_macho_loader_conformance_tests)
+add_test(NAME stage240_2_macho_loader_conformance_tests COMMAND stage240_2_macho_loader_conformance_tests)
+
+add_executable(stage240_5_arm64_instruction_execution_tests
+    tests/unit/stage240_5_arm64_instruction_execution_tests.cpp
+)
+target_include_directories(stage240_5_arm64_instruction_execution_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage240_5_arm64_instruction_execution_tests PRIVATE winios_core)
+winios_set_warnings(stage240_5_arm64_instruction_execution_tests)
+add_test(NAME stage240_5_arm64_instruction_execution_tests COMMAND stage240_5_arm64_instruction_execution_tests)
+
+add_executable(stage240_15_compiled_guest_workload_tests
+    tests/unit/stage240_15_compiled_guest_workload_tests.cpp
+)
+target_include_directories(stage240_15_compiled_guest_workload_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage240_15_compiled_guest_workload_tests PRIVATE winios_core)
+winios_set_warnings(stage240_15_compiled_guest_workload_tests)
+add_test(NAME stage240_15_compiled_guest_workload_tests COMMAND stage240_15_compiled_guest_workload_tests)
+
+add_executable(stage240_19_multi_app_runtime_tests
+    tests/unit/stage240_19_multi_app_runtime_tests.cpp
+)
+target_include_directories(stage240_19_multi_app_runtime_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage240_19_multi_app_runtime_tests PRIVATE winios_core)
+winios_set_warnings(stage240_19_multi_app_runtime_tests)
+add_test(NAME stage240_19_multi_app_runtime_tests COMMAND stage240_19_multi_app_runtime_tests)
+
+add_executable(stage240_21_adversarial_and_deterministic_tests
+    tests/unit/stage240_21_adversarial_and_deterministic_tests.cpp
+)
+target_include_directories(stage240_21_adversarial_and_deterministic_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage240_21_adversarial_and_deterministic_tests PRIVATE winios_core)
+winios_set_warnings(stage240_21_adversarial_and_deterministic_tests)
+add_test(NAME stage240_21_adversarial_and_deterministic_tests COMMAND stage240_21_adversarial_and_deterministic_tests)
+
+# -----------------------------------------------------------------------------
+# Campaign 241 Tests: Conformance Verification, Mach-O Hardening & Replay Evidence
+# -----------------------------------------------------------------------------
+add_executable(stage241_3_integer_control_flow_conformance_tests
+    tests/unit/stage241_3_integer_control_flow_conformance_tests.cpp
+)
+target_include_directories(stage241_3_integer_control_flow_conformance_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage241_3_integer_control_flow_conformance_tests PRIVATE winios_core)
+winios_set_warnings(stage241_3_integer_control_flow_conformance_tests)
+add_test(NAME stage241_3_integer_control_flow_conformance_tests COMMAND stage241_3_integer_control_flow_conformance_tests)
+
+add_executable(stage241_5_macho_loader_hardening_tests
+    tests/unit/stage241_5_macho_loader_hardening_tests.cpp
+)
+target_include_directories(stage241_5_macho_loader_hardening_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage241_5_macho_loader_hardening_tests PRIVATE winios_core)
+winios_set_warnings(stage241_5_macho_loader_hardening_tests)
+add_test(NAME stage241_5_macho_loader_hardening_tests COMMAND stage241_5_macho_loader_hardening_tests)
+
+add_executable(stage241_8_runtime_wx_permission_tests
+    tests/unit/stage241_8_runtime_wx_permission_tests.cpp
+)
+target_include_directories(stage241_8_runtime_wx_permission_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage241_8_runtime_wx_permission_tests PRIVATE winios_core)
+winios_set_warnings(stage241_8_runtime_wx_permission_tests)
+add_test(NAME stage241_8_runtime_wx_permission_tests COMMAND stage241_8_runtime_wx_permission_tests)
+
+add_executable(stage241_10_multi_process_isolation_tests
+    tests/unit/stage241_10_multi_process_isolation_tests.cpp
+)
+target_include_directories(stage241_10_multi_process_isolation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage241_10_multi_process_isolation_tests PRIVATE winios_core)
+winios_set_warnings(stage241_10_multi_process_isolation_tests)
+add_test(NAME stage241_10_multi_process_isolation_tests COMMAND stage241_10_multi_process_isolation_tests)
+
+add_executable(stage241_17_four_workload_e2e_tests
+    tests/unit/stage241_17_four_workload_e2e_tests.cpp
+)
+target_include_directories(stage241_17_four_workload_e2e_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage241_17_four_workload_e2e_tests PRIVATE winios_core)
+winios_set_warnings(stage241_17_four_workload_e2e_tests)
+add_test(NAME stage241_17_four_workload_e2e_tests COMMAND stage241_17_four_workload_e2e_tests)
+
+add_executable(stage241_20_deterministic_replay_tests
+    tests/unit/stage241_20_deterministic_replay_tests.cpp
+)
+target_include_directories(stage241_20_deterministic_replay_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage241_20_deterministic_replay_tests PRIVATE winios_core)
+winios_set_warnings(stage241_20_deterministic_replay_tests)
+add_test(NAME stage241_20_deterministic_replay_tests COMMAND stage241_20_deterministic_replay_tests)
+
+# -----------------------------------------------------------------------------
+# Campaign 242 Tests: Guest Memory Coherence, Replay Verification & Reliability
+# -----------------------------------------------------------------------------
+add_executable(stage242_3_guest_memory_boundary_tests
+    tests/unit/stage242_3_guest_memory_boundary_tests.cpp
+)
+target_include_directories(stage242_3_guest_memory_boundary_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage242_3_guest_memory_boundary_tests PRIVATE winios_core)
+winios_set_warnings(stage242_3_guest_memory_boundary_tests)
+add_test(NAME stage242_3_guest_memory_boundary_tests COMMAND stage242_3_guest_memory_boundary_tests)
+
+add_executable(stage242_5_asid_lifecycle_tests
+    tests/unit/stage242_5_asid_lifecycle_tests.cpp
+)
+target_include_directories(stage242_5_asid_lifecycle_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage242_5_asid_lifecycle_tests PRIVATE winios_core)
+winios_set_warnings(stage242_5_asid_lifecycle_tests)
+add_test(NAME stage242_5_asid_lifecycle_tests COMMAND stage242_5_asid_lifecycle_tests)
+
+add_executable(stage242_7_cross_process_memory_isolation_tests
+    tests/unit/stage242_7_cross_process_memory_isolation_tests.cpp
+)
+target_include_directories(stage242_7_cross_process_memory_isolation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage242_7_cross_process_memory_isolation_tests PRIVATE winios_core)
+winios_set_warnings(stage242_7_cross_process_memory_isolation_tests)
+add_test(NAME stage242_7_cross_process_memory_isolation_tests COMMAND stage242_7_cross_process_memory_isolation_tests)
+
+add_executable(stage242_11_guest_memory_replay_tests
+    tests/unit/stage242_11_guest_memory_replay_tests.cpp
+)
+target_include_directories(stage242_11_guest_memory_replay_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage242_11_guest_memory_replay_tests PRIVATE winios_core)
+winios_set_warnings(stage242_11_guest_memory_replay_tests)
+add_test(NAME stage242_11_guest_memory_replay_tests COMMAND stage242_11_guest_memory_replay_tests)
+
+add_executable(stage242_14_replay_corruption_handling_tests
+    tests/unit/stage242_14_replay_corruption_handling_tests.cpp
+)
+target_include_directories(stage242_14_replay_corruption_handling_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage242_14_replay_corruption_handling_tests PRIVATE winios_core)
+winios_set_warnings(stage242_14_replay_corruption_handling_tests)
+add_test(NAME stage242_14_replay_corruption_handling_tests COMMAND stage242_14_replay_corruption_handling_tests)
+
+add_executable(stage242_15_aapcs64_abi_verification_tests
+    tests/unit/stage242_15_aapcs64_abi_verification_tests.cpp
+)
+target_include_directories(stage242_15_aapcs64_abi_verification_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage242_15_aapcs64_abi_verification_tests PRIVATE winios_core)
+winios_set_warnings(stage242_15_aapcs64_abi_verification_tests)
+add_test(NAME stage242_15_aapcs64_abi_verification_tests COMMAND stage242_15_aapcs64_abi_verification_tests)
+
+add_executable(stage242_16_fp_simd_contract_tests
+    tests/unit/stage242_16_fp_simd_contract_tests.cpp
+)
+target_include_directories(stage242_16_fp_simd_contract_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage242_16_fp_simd_contract_tests PRIVATE winios_core)
+winios_set_warnings(stage242_16_fp_simd_contract_tests)
+add_test(NAME stage242_16_fp_simd_contract_tests COMMAND stage242_16_fp_simd_contract_tests)
+
+add_executable(stage242_18_syscall_pointer_boundary_tests
+    tests/unit/stage242_18_syscall_pointer_boundary_tests.cpp
+)
+target_include_directories(stage242_18_syscall_pointer_boundary_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage242_18_syscall_pointer_boundary_tests PRIVATE winios_core)
+winios_set_warnings(stage242_18_syscall_pointer_boundary_tests)
+add_test(NAME stage242_18_syscall_pointer_boundary_tests COMMAND stage242_18_syscall_pointer_boundary_tests)
+
+add_executable(stage242_20_four_workload_stress_tests
+    tests/unit/stage242_20_four_workload_stress_tests.cpp
+)
+target_include_directories(stage242_20_four_workload_stress_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage242_20_four_workload_stress_tests PRIVATE winios_core)
+winios_set_warnings(stage242_20_four_workload_stress_tests)
+add_test(NAME stage242_20_four_workload_stress_tests COMMAND stage242_20_four_workload_stress_tests)
+
+# -----------------------------------------------------------------------------
+# Campaign 243 Tests: Deterministic Replay V2, Translation Coherence & ABI
+# -----------------------------------------------------------------------------
+add_executable(stage243_2_replay_v2_serialization_tests
+    tests/unit/stage243_2_replay_v2_serialization_tests.cpp
+)
+target_include_directories(stage243_2_replay_v2_serialization_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage243_2_replay_v2_serialization_tests PRIVATE winios_core)
+winios_set_warnings(stage243_2_replay_v2_serialization_tests)
+add_test(NAME stage243_2_replay_v2_serialization_tests COMMAND stage243_2_replay_v2_serialization_tests)
+
+add_executable(stage243_10_asid_generation_invalidation_tests
+    tests/unit/stage243_10_asid_generation_invalidation_tests.cpp
+)
+target_include_directories(stage243_10_asid_generation_invalidation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage243_10_asid_generation_invalidation_tests PRIVATE winios_core)
+winios_set_warnings(stage243_10_asid_generation_invalidation_tests)
+add_test(NAME stage243_10_asid_generation_invalidation_tests COMMAND stage243_10_asid_generation_invalidation_tests)
+
+add_executable(stage243_13_multi_process_isolation_stress_tests
+    tests/unit/stage243_13_multi_process_isolation_stress_tests.cpp
+)
+target_include_directories(stage243_13_multi_process_isolation_stress_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage243_13_multi_process_isolation_stress_tests PRIVATE winios_core)
+winios_set_warnings(stage243_13_multi_process_isolation_stress_tests)
+add_test(NAME stage243_13_multi_process_isolation_stress_tests COMMAND stage243_13_multi_process_isolation_stress_tests)
+
+add_executable(stage243_14_aapcs64_lr_preservation_tests
+    tests/unit/stage243_14_aapcs64_lr_preservation_tests.cpp
+)
+target_include_directories(stage243_14_aapcs64_lr_preservation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage243_14_aapcs64_lr_preservation_tests PRIVATE winios_core)
+winios_set_warnings(stage243_14_aapcs64_lr_preservation_tests)
+add_test(NAME stage243_14_aapcs64_lr_preservation_tests COMMAND stage243_14_aapcs64_lr_preservation_tests)
+
+add_executable(stage243_15_fp_simd_matrix_tests
+    tests/unit/stage243_15_fp_simd_matrix_tests.cpp
+)
+target_include_directories(stage243_15_fp_simd_matrix_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage243_15_fp_simd_matrix_tests PRIVATE winios_core)
+winios_set_warnings(stage243_15_fp_simd_matrix_tests)
+add_test(NAME stage243_15_fp_simd_matrix_tests COMMAND stage243_15_fp_simd_matrix_tests)
+
+add_executable(stage243_17_darwin_syscall_nzcv_conformance_tests
+    tests/unit/stage243_17_darwin_syscall_nzcv_conformance_tests.cpp
+)
+target_include_directories(stage243_17_darwin_syscall_nzcv_conformance_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage243_17_darwin_syscall_nzcv_conformance_tests PRIVATE winios_core)
+winios_set_warnings(stage243_17_darwin_syscall_nzcv_conformance_tests)
+add_test(NAME stage243_17_darwin_syscall_nzcv_conformance_tests COMMAND stage243_17_darwin_syscall_nzcv_conformance_tests)
+
+add_executable(stage243_20_four_workload_replay_lifecycle_tests
+    tests/unit/stage243_20_four_workload_replay_lifecycle_tests.cpp
+)
+target_include_directories(stage243_20_four_workload_replay_lifecycle_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage243_20_four_workload_replay_lifecycle_tests PRIVATE winios_core)
+winios_set_warnings(stage243_20_four_workload_replay_lifecycle_tests)
+add_test(NAME stage243_20_four_workload_replay_lifecycle_tests COMMAND stage243_20_four_workload_replay_lifecycle_tests)
+
+# Campaign 244 Test Targets
+add_executable(stage244_4_sha256_vector_validation_tests
+    tests/unit/stage244_4_sha256_vector_validation_tests.cpp
+)
+target_include_directories(stage244_4_sha256_vector_validation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage244_4_sha256_vector_validation_tests PRIVATE winios_core)
+winios_set_warnings(stage244_4_sha256_vector_validation_tests)
+add_test(NAME stage244_4_sha256_vector_validation_tests COMMAND stage244_4_sha256_vector_validation_tests)
+
+add_executable(stage244_6_adversarial_replay_deserialization_tests
+    tests/unit/stage244_6_adversarial_replay_deserialization_tests.cpp
+)
+target_include_directories(stage244_6_adversarial_replay_deserialization_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage244_6_adversarial_replay_deserialization_tests PRIVATE winios_core)
+winios_set_warnings(stage244_6_adversarial_replay_deserialization_tests)
+add_test(NAME stage244_6_adversarial_replay_deserialization_tests COMMAND stage244_6_adversarial_replay_deserialization_tests)
+
+add_executable(stage244_10_asid_fail_closed_exhaustion_tests
+    tests/unit/stage244_10_asid_fail_closed_exhaustion_tests.cpp
+)
+target_include_directories(stage244_10_asid_fail_closed_exhaustion_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage244_10_asid_fail_closed_exhaustion_tests PRIVATE winios_core)
+winios_set_warnings(stage244_10_asid_fail_closed_exhaustion_tests)
+add_test(NAME stage244_10_asid_fail_closed_exhaustion_tests COMMAND stage244_10_asid_fail_closed_exhaustion_tests)
+
+add_executable(stage244_14_darwin_nzcv_representation_tests
+    tests/unit/stage244_14_darwin_nzcv_representation_tests.cpp
+)
+target_include_directories(stage244_14_darwin_nzcv_representation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage244_14_darwin_nzcv_representation_tests PRIVATE winios_core)
+winios_set_warnings(stage244_14_darwin_nzcv_representation_tests)
+add_test(NAME stage244_14_darwin_nzcv_representation_tests COMMAND stage244_14_darwin_nzcv_representation_tests)
+
+add_executable(stage244_15_aapcs64_nested_call_tests
+    tests/unit/stage244_15_aapcs64_nested_call_tests.cpp
+)
+target_include_directories(stage244_15_aapcs64_nested_call_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage244_15_aapcs64_nested_call_tests PRIVATE winios_core)
+winios_set_warnings(stage244_15_aapcs64_nested_call_tests)
+add_test(NAME stage244_15_aapcs64_nested_call_tests COMMAND stage244_15_aapcs64_nested_call_tests)
+
+add_executable(stage244_20_four_workload_failure_injection_tests
+    tests/unit/stage244_20_four_workload_failure_injection_tests.cpp
+)
+target_include_directories(stage244_20_four_workload_failure_injection_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage244_20_four_workload_failure_injection_tests PRIVATE winios_core)
+winios_set_warnings(stage244_20_four_workload_failure_injection_tests)
+add_test(NAME stage244_20_four_workload_failure_injection_tests COMMAND stage244_20_four_workload_failure_injection_tests)
+
+# Campaign 246 Test Targets
+add_executable(stage246_2_integer_data_processing_tests
+    tests/unit/stage246_2_integer_data_processing_tests.cpp
+)
+target_include_directories(stage246_2_integer_data_processing_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage246_2_integer_data_processing_tests PRIVATE winios_core)
+winios_set_warnings(stage246_2_integer_data_processing_tests)
+add_test(NAME stage246_2_integer_data_processing_tests COMMAND stage246_2_integer_data_processing_tests)
+
+add_executable(stage246_3_bitfield_shift_movement_tests
+    tests/unit/stage246_3_bitfield_shift_movement_tests.cpp
+)
+target_include_directories(stage246_3_bitfield_shift_movement_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage246_3_bitfield_shift_movement_tests PRIVATE winios_core)
+winios_set_warnings(stage246_3_bitfield_shift_movement_tests)
+add_test(NAME stage246_3_bitfield_shift_movement_tests COMMAND stage246_3_bitfield_shift_movement_tests)
+
+add_executable(stage246_6_advanced_integer_divide_multiply_tests
+    tests/unit/stage246_6_advanced_integer_divide_multiply_tests.cpp
+)
+target_include_directories(stage246_6_advanced_integer_divide_multiply_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage246_6_advanced_integer_divide_multiply_tests PRIVATE winios_core)
+winios_set_warnings(stage246_6_advanced_integer_divide_multiply_tests)
+add_test(NAME stage246_6_advanced_integer_divide_multiply_tests COMMAND stage246_6_advanced_integer_divide_multiply_tests)
+
+add_executable(stage246_14_virtual_timer_counter_tests
+    tests/unit/stage246_14_virtual_timer_counter_tests.cpp
+)
+target_include_directories(stage246_14_virtual_timer_counter_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage246_14_virtual_timer_counter_tests PRIVATE winios_core)
+winios_set_warnings(stage246_14_virtual_timer_counter_tests)
+add_test(NAME stage246_14_virtual_timer_counter_tests COMMAND stage246_14_virtual_timer_counter_tests)
+
+add_executable(stage246_15_interrupt_delivery_tests
+    tests/unit/stage246_15_interrupt_delivery_tests.cpp
+)
+target_include_directories(stage246_15_interrupt_delivery_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage246_15_interrupt_delivery_tests PRIVATE winios_core)
+winios_set_warnings(stage246_15_interrupt_delivery_tests)
+add_test(NAME stage246_15_interrupt_delivery_tests COMMAND stage246_15_interrupt_delivery_tests)
+
+add_executable(stage246_20_four_workload_execution_certification_tests
+    tests/unit/stage246_20_four_workload_execution_certification_tests.cpp
+)
+target_include_directories(stage246_20_four_workload_execution_certification_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage246_20_four_workload_execution_certification_tests PRIVATE winios_core)
+winios_set_warnings(stage246_20_four_workload_execution_certification_tests)
+add_test(NAME stage246_20_four_workload_execution_certification_tests COMMAND stage246_20_four_workload_execution_certification_tests)
+
+# Campaign 247 Test Targets
+add_executable(stage247_3_guest_timer_interrupt_workload_tests
+    tests/unit/stage247_3_guest_timer_interrupt_workload_tests.cpp
+)
+target_include_directories(stage247_3_guest_timer_interrupt_workload_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage247_3_guest_timer_interrupt_workload_tests PRIVATE winios_core)
+winios_set_warnings(stage247_3_guest_timer_interrupt_workload_tests)
+add_test(NAME stage247_3_guest_timer_interrupt_workload_tests COMMAND stage247_3_guest_timer_interrupt_workload_tests)
+
+add_executable(stage247_6_exclusive_monitor_memory_ordering_tests
+    tests/unit/stage247_6_exclusive_monitor_memory_ordering_tests.cpp
+)
+target_include_directories(stage247_6_exclusive_monitor_memory_ordering_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage247_6_exclusive_monitor_memory_ordering_tests PRIVATE winios_core)
+winios_set_warnings(stage247_6_exclusive_monitor_memory_ordering_tests)
+add_test(NAME stage247_6_exclusive_monitor_memory_ordering_tests COMMAND stage247_6_exclusive_monitor_memory_ordering_tests)
+
+add_executable(stage247_8_dma_ownership_coherency_tests
+    tests/unit/stage247_8_dma_ownership_coherency_tests.cpp
+)
+target_include_directories(stage247_8_dma_ownership_coherency_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage247_8_dma_ownership_coherency_tests PRIVATE winios_core)
+winios_set_warnings(stage247_8_dma_ownership_coherency_tests)
+add_test(NAME stage247_8_dma_ownership_coherency_tests COMMAND stage247_8_dma_ownership_coherency_tests)
+
+add_executable(stage247_11_uart_guest_io_interrupt_tests
+    tests/unit/stage247_11_uart_guest_io_interrupt_tests.cpp
+)
+target_include_directories(stage247_11_uart_guest_io_interrupt_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage247_11_uart_guest_io_interrupt_tests PRIVATE winios_core)
+winios_set_warnings(stage247_11_uart_guest_io_interrupt_tests)
+add_test(NAME stage247_11_uart_guest_io_interrupt_tests COMMAND stage247_11_uart_guest_io_interrupt_tests)
+
+add_executable(stage247_18_multiprocess_isolation_fault_containment_tests
+    tests/unit/stage247_18_multiprocess_isolation_fault_containment_tests.cpp
+)
+target_include_directories(stage247_18_multiprocess_isolation_fault_containment_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage247_18_multiprocess_isolation_fault_containment_tests PRIVATE winios_core)
+winios_set_warnings(stage247_18_multiprocess_isolation_fault_containment_tests)
+add_test(NAME stage247_18_multiprocess_isolation_fault_containment_tests COMMAND stage247_18_multiprocess_isolation_fault_containment_tests)
+
+add_executable(stage247_20_integrated_workload_certification_tests
+    tests/unit/stage247_20_integrated_workload_certification_tests.cpp
+)
+target_include_directories(stage247_20_integrated_workload_certification_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage247_20_integrated_workload_certification_tests PRIVATE winios_core)
+winios_set_warnings(stage247_20_integrated_workload_certification_tests)
+add_test(NAME stage247_20_integrated_workload_certification_tests COMMAND stage247_20_integrated_workload_certification_tests)
+
+# Campaign 248 Test Targets
+add_executable(stage248_3_guest_driven_dma_workload_tests
+    tests/unit/stage248_3_guest_driven_dma_workload_tests.cpp
+)
+target_include_directories(stage248_3_guest_driven_dma_workload_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage248_3_guest_driven_dma_workload_tests PRIVATE winios_core)
+winios_set_warnings(stage248_3_guest_driven_dma_workload_tests)
+add_test(NAME stage248_3_guest_driven_dma_workload_tests COMMAND stage248_3_guest_driven_dma_workload_tests)
+
+add_executable(stage248_7_guest_uart_echo_workload_tests
+    tests/unit/stage248_7_guest_uart_echo_workload_tests.cpp
+)
+target_include_directories(stage248_7_guest_uart_echo_workload_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage248_7_guest_uart_echo_workload_tests PRIVATE winios_core)
+winios_set_warnings(stage248_7_guest_uart_echo_workload_tests)
+add_test(NAME stage248_7_guest_uart_echo_workload_tests COMMAND stage248_7_guest_uart_echo_workload_tests)
+
+add_executable(stage248_9_gicv3_eoi_deactivation_tests
+    tests/unit/stage248_9_gicv3_eoi_deactivation_tests.cpp
+)
+target_include_directories(stage248_9_gicv3_eoi_deactivation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage248_9_gicv3_eoi_deactivation_tests PRIVATE winios_core)
+winios_set_warnings(stage248_9_gicv3_eoi_deactivation_tests)
+add_test(NAME stage248_9_gicv3_eoi_deactivation_tests COMMAND stage248_9_gicv3_eoi_deactivation_tests)
+
+add_executable(stage248_11_smp_exclusive_contention_tests
+    tests/unit/stage248_11_smp_exclusive_contention_tests.cpp
+)
+target_include_directories(stage248_11_smp_exclusive_contention_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage248_11_smp_exclusive_contention_tests PRIVATE winios_core)
+winios_set_warnings(stage248_11_smp_exclusive_contention_tests)
+add_test(NAME stage248_11_smp_exclusive_contention_tests COMMAND stage248_11_smp_exclusive_contention_tests)
+
+add_executable(stage248_13_guest_fp_simd_workload_tests
+    tests/unit/stage248_13_guest_fp_simd_workload_tests.cpp
+)
+target_include_directories(stage248_13_guest_fp_simd_workload_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage248_13_guest_fp_simd_workload_tests PRIVATE winios_core)
+winios_set_warnings(stage248_13_guest_fp_simd_workload_tests)
+add_test(NAME stage248_13_guest_fp_simd_workload_tests COMMAND stage248_13_guest_fp_simd_workload_tests)
+
+add_executable(stage248_17_replay_perturbation_divergence_tests
+    tests/unit/stage248_17_replay_perturbation_divergence_tests.cpp
+)
+target_include_directories(stage248_17_replay_perturbation_divergence_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage248_17_replay_perturbation_divergence_tests PRIVATE winios_core)
+winios_set_warnings(stage248_17_replay_perturbation_divergence_tests)
+add_test(NAME stage248_17_replay_perturbation_divergence_tests COMMAND stage248_17_replay_perturbation_divergence_tests)
+
+# Campaign 249 Test Targets
+add_executable(stage249_4_guest_dma_interrupt_workload_tests
+    tests/unit/stage249_4_guest_dma_interrupt_workload_tests.cpp
+)
+target_include_directories(stage249_4_guest_dma_interrupt_workload_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage249_4_guest_dma_interrupt_workload_tests PRIVATE winios_core)
+winios_set_warnings(stage249_4_guest_dma_interrupt_workload_tests)
+add_test(NAME stage249_4_guest_dma_interrupt_workload_tests COMMAND stage249_4_guest_dma_interrupt_workload_tests)
+
+add_executable(stage249_7_guest_uart_rx_interrupt_workload_tests
+    tests/unit/stage249_7_guest_uart_rx_interrupt_workload_tests.cpp
+)
+target_include_directories(stage249_7_guest_uart_rx_interrupt_workload_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage249_7_guest_uart_rx_interrupt_workload_tests PRIVATE winios_core)
+winios_set_warnings(stage249_7_guest_uart_rx_interrupt_workload_tests)
+add_test(NAME stage249_7_guest_uart_rx_interrupt_workload_tests COMMAND stage249_7_guest_uart_rx_interrupt_workload_tests)
+
+add_executable(stage249_10_concurrent_device_interrupt_tests
+    tests/unit/stage249_10_concurrent_device_interrupt_tests.cpp
+)
+target_include_directories(stage249_10_concurrent_device_interrupt_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage249_10_concurrent_device_interrupt_tests PRIVATE winios_core)
+winios_set_warnings(stage249_10_concurrent_device_interrupt_tests)
+add_test(NAME stage249_10_concurrent_device_interrupt_tests COMMAND stage249_10_concurrent_device_interrupt_tests)
+
+add_executable(stage249_12_smp_producer_consumer_barrier_tests
+    tests/unit/stage249_12_smp_producer_consumer_barrier_tests.cpp
+)
+target_include_directories(stage249_12_smp_producer_consumer_barrier_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage249_12_smp_producer_consumer_barrier_tests PRIVATE winios_core)
+winios_set_warnings(stage249_12_smp_producer_consumer_barrier_tests)
+add_test(NAME stage249_12_smp_producer_consumer_barrier_tests COMMAND stage249_12_smp_producer_consumer_barrier_tests)
+
+add_executable(stage249_17_peripheral_event_replay_tests
+    tests/unit/stage249_17_peripheral_event_replay_tests.cpp
+)
+target_include_directories(stage249_17_peripheral_event_replay_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage249_17_peripheral_event_replay_tests PRIVATE winios_core)
+winios_set_warnings(stage249_17_peripheral_event_replay_tests)
+add_test(NAME stage249_17_peripheral_event_replay_tests COMMAND stage249_17_peripheral_event_replay_tests)
+
+add_executable(stage249_21_unified_peripheral_workload_certification_tests
+    tests/unit/stage249_21_unified_peripheral_workload_certification_tests.cpp
+)
+target_include_directories(stage249_21_unified_peripheral_workload_certification_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage249_21_unified_peripheral_workload_certification_tests PRIVATE winios_core)
+winios_set_warnings(stage249_21_unified_peripheral_workload_certification_tests)
+add_test(NAME stage249_21_unified_peripheral_workload_certification_tests COMMAND stage249_21_unified_peripheral_workload_certification_tests)
+
+# Campaign 250 Test Targets
+add_executable(stage250_4_kernel_loader_and_memory_map_tests
+    tests/unit/stage250_4_kernel_loader_and_memory_map_tests.cpp
+)
+target_include_directories(stage250_4_kernel_loader_and_memory_map_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage250_4_kernel_loader_and_memory_map_tests PRIVATE winios_core)
+winios_set_warnings(stage250_4_kernel_loader_and_memory_map_tests)
+add_test(NAME stage250_4_kernel_loader_and_memory_map_tests COMMAND stage250_4_kernel_loader_and_memory_map_tests)
+
+add_executable(stage250_8_kernel_boot_mmu_and_exception_tests
+    tests/unit/stage250_8_kernel_boot_mmu_and_exception_tests.cpp
+)
+target_include_directories(stage250_8_kernel_boot_mmu_and_exception_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage250_8_kernel_boot_mmu_and_exception_tests PRIVATE winios_core)
+winios_set_warnings(stage250_8_kernel_boot_mmu_and_exception_tests)
+add_test(NAME stage250_8_kernel_boot_mmu_and_exception_tests COMMAND stage250_8_kernel_boot_mmu_and_exception_tests)
+
+add_executable(stage250_11_timer_console_and_boot_args_tests
+    tests/unit/stage250_11_timer_console_and_boot_args_tests.cpp
+)
+target_include_directories(stage250_11_timer_console_and_boot_args_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage250_11_timer_console_and_boot_args_tests PRIVATE winios_core)
+winios_set_warnings(stage250_11_timer_console_and_boot_args_tests)
+add_test(NAME stage250_11_timer_console_and_boot_args_tests COMMAND stage250_11_timer_console_and_boot_args_tests)
+
+add_executable(stage250_15_xnu_memory_smp_and_cpu_features_tests
+    tests/unit/stage250_15_xnu_memory_smp_and_cpu_features_tests.cpp
+)
+target_include_directories(stage250_15_xnu_memory_smp_and_cpu_features_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage250_15_xnu_memory_smp_and_cpu_features_tests PRIVATE winios_core)
+winios_set_warnings(stage250_15_xnu_memory_smp_and_cpu_features_tests)
+add_test(NAME stage250_15_xnu_memory_smp_and_cpu_features_tests COMMAND stage250_15_xnu_memory_smp_and_cpu_features_tests)
+
+add_executable(stage250_18_genuine_xnu_entry_and_milestones_tests
+    tests/unit/stage250_18_genuine_xnu_entry_and_milestones_tests.cpp
+)
+target_include_directories(stage250_18_genuine_xnu_entry_and_milestones_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage250_18_genuine_xnu_entry_and_milestones_tests PRIVATE winios_core)
+winios_set_warnings(stage250_18_genuine_xnu_entry_and_milestones_tests)
+add_test(NAME stage250_18_genuine_xnu_entry_and_milestones_tests COMMAND stage250_18_genuine_xnu_entry_and_milestones_tests)
+
+add_executable(stage250_21_kernel_replay_and_runtime_certification_tests
+    tests/unit/stage250_21_kernel_replay_and_runtime_certification_tests.cpp
+)
+target_include_directories(stage250_21_kernel_replay_and_runtime_certification_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage250_21_kernel_replay_and_runtime_certification_tests PRIVATE winios_core)
+winios_set_warnings(stage250_21_kernel_replay_and_runtime_certification_tests)
+add_test(NAME stage250_21_kernel_replay_and_runtime_certification_tests COMMAND stage250_21_kernel_replay_and_runtime_certification_tests)
+
+# Campaign 251 Test Targets
+add_executable(stage251_4_memory_overlap_and_wx_tests
+    tests/unit/stage251_4_memory_overlap_and_wx_tests.cpp
+)
+target_include_directories(stage251_4_memory_overlap_and_wx_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage251_4_memory_overlap_and_wx_tests PRIVATE winios_core)
+winios_set_warnings(stage251_4_memory_overlap_and_wx_tests)
+add_test(NAME stage251_4_memory_overlap_and_wx_tests COMMAND stage251_4_memory_overlap_and_wx_tests)
+
+add_executable(stage251_8_mmu_descriptors_and_aic2_tests
+    tests/unit/stage251_8_mmu_descriptors_and_aic2_tests.cpp
+)
+target_include_directories(stage251_8_mmu_descriptors_and_aic2_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage251_8_mmu_descriptors_and_aic2_tests PRIVATE winios_core)
+winios_set_warnings(stage251_8_mmu_descriptors_and_aic2_tests)
+add_test(NAME stage251_8_mmu_descriptors_and_aic2_tests COMMAND stage251_8_mmu_descriptors_and_aic2_tests)
+
+add_executable(stage251_12_source_provenance_and_entry_tests
+    tests/unit/stage251_12_source_provenance_and_entry_tests.cpp
+)
+target_include_directories(stage251_12_source_provenance_and_entry_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage251_12_source_provenance_and_entry_tests PRIVATE winios_core)
+winios_set_warnings(stage251_12_source_provenance_and_entry_tests)
+add_test(NAME stage251_12_source_provenance_and_entry_tests COMMAND stage251_12_source_provenance_and_entry_tests)
+
+add_executable(stage251_16_kernel_allocator_and_task_lifecycle_tests
+    tests/unit/stage251_16_kernel_allocator_and_task_lifecycle_tests.cpp
+)
+target_include_directories(stage251_16_kernel_allocator_and_task_lifecycle_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage251_16_kernel_allocator_and_task_lifecycle_tests PRIVATE winios_core)
+winios_set_warnings(stage251_16_kernel_allocator_and_task_lifecycle_tests)
+add_test(NAME stage251_16_kernel_allocator_and_task_lifecycle_tests COMMAND stage251_16_kernel_allocator_and_task_lifecycle_tests)
+
+add_executable(stage251_20_scheduler_sync_and_ipc_tests
+    tests/unit/stage251_20_scheduler_sync_and_ipc_tests.cpp
+)
+target_include_directories(stage251_20_scheduler_sync_and_ipc_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage251_20_scheduler_sync_and_ipc_tests PRIVATE winios_core)
+winios_set_warnings(stage251_20_scheduler_sync_and_ipc_tests)
+add_test(NAME stage251_20_scheduler_sync_and_ipc_tests COMMAND stage251_20_scheduler_sync_and_ipc_tests)
+
+add_executable(stage251_22_boot_replay_and_security_audit_tests
+    tests/unit/stage251_22_boot_replay_and_security_audit_tests.cpp
+)
+target_include_directories(stage251_22_boot_replay_and_security_audit_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage251_22_boot_replay_and_security_audit_tests PRIVATE winios_core)
+winios_set_warnings(stage251_22_boot_replay_and_security_audit_tests)
+add_test(NAME stage251_22_boot_replay_and_security_audit_tests COMMAND stage251_22_boot_replay_and_security_audit_tests)
+
+# Campaign 252: Physical Memory Correctness, Architectural Fault Delivery, XNU Execution Provenance & Interrupt-Driven Kernel Continuation
+add_executable(stage252_4_canonical_map_and_frame_ownership_tests
+    tests/unit/stage252_4_canonical_map_and_frame_ownership_tests.cpp
+)
+target_include_directories(stage252_4_canonical_map_and_frame_ownership_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage252_4_canonical_map_and_frame_ownership_tests PRIVATE winios_core)
+winios_set_warnings(stage252_4_canonical_map_and_frame_ownership_tests)
+add_test(NAME stage252_4_canonical_map_and_frame_ownership_tests COMMAND stage252_4_canonical_map_and_frame_ownership_tests)
+
+add_executable(stage252_8_mmu_decoder_faults_and_wx_tests
+    tests/unit/stage252_8_mmu_decoder_faults_and_wx_tests.cpp
+)
+target_include_directories(stage252_8_mmu_decoder_faults_and_wx_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage252_8_mmu_decoder_faults_and_wx_tests PRIVATE winios_core)
+winios_set_warnings(stage252_8_mmu_decoder_faults_and_wx_tests)
+add_test(NAME stage252_8_mmu_decoder_faults_and_wx_tests COMMAND stage252_8_mmu_decoder_faults_and_wx_tests)
+
+add_executable(stage252_13_macho_entry_provenance_and_register_tests
+    tests/unit/stage252_13_macho_entry_provenance_and_register_tests.cpp
+)
+target_include_directories(stage252_13_macho_entry_provenance_and_register_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage252_13_macho_entry_provenance_and_register_tests PRIVATE winios_core)
+winios_set_warnings(stage252_13_macho_entry_provenance_and_register_tests)
+add_test(NAME stage252_13_macho_entry_provenance_and_register_tests COMMAND stage252_13_macho_entry_provenance_and_register_tests)
+
+add_executable(stage252_17_memory_bootstrap_smp_and_sched_tests
+    tests/unit/stage252_17_memory_bootstrap_smp_and_sched_tests.cpp
+)
+target_include_directories(stage252_17_memory_bootstrap_smp_and_sched_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage252_17_memory_bootstrap_smp_and_sched_tests PRIVATE winios_core)
+winios_set_warnings(stage252_17_memory_bootstrap_smp_and_sched_tests)
+add_test(NAME stage252_17_memory_bootstrap_smp_and_sched_tests COMMAND stage252_17_memory_bootstrap_smp_and_sched_tests)
+
+add_executable(stage252_21_interrupt_wfi_continuation_and_ipc_tests
+    tests/unit/stage252_21_interrupt_wfi_continuation_and_ipc_tests.cpp
+)
+target_include_directories(stage252_21_interrupt_wfi_continuation_and_ipc_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage252_21_interrupt_wfi_continuation_and_ipc_tests PRIVATE winios_core)
+winios_set_warnings(stage252_21_interrupt_wfi_continuation_and_ipc_tests)
+add_test(NAME stage252_21_interrupt_wfi_continuation_and_ipc_tests COMMAND stage252_21_interrupt_wfi_continuation_and_ipc_tests)
+
+add_executable(stage252_23_replay_fault_injection_and_security_tests
+    tests/unit/stage252_23_replay_fault_injection_and_security_tests.cpp
+)
+target_include_directories(stage252_23_replay_fault_injection_and_security_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage252_23_replay_fault_injection_and_security_tests PRIVATE winios_core)
+winios_set_warnings(stage252_23_replay_fault_injection_and_security_tests)
+add_test(NAME stage252_23_replay_fault_injection_and_security_tests COMMAND stage252_23_replay_fault_injection_and_security_tests)
+
+# Campaign 253: XNU Interrupt Integration, Runtime Provenance, Scheduler Handoff & Kernel Continuation
+add_executable(stage253_4_memory_translation_and_wx_lifecycle_tests
+    tests/unit/stage253_4_memory_translation_and_wx_lifecycle_tests.cpp
+)
+target_include_directories(stage253_4_memory_translation_and_wx_lifecycle_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage253_4_memory_translation_and_wx_lifecycle_tests PRIVATE winios_core)
+winios_set_warnings(stage253_4_memory_translation_and_wx_lifecycle_tests)
+add_test(NAME stage253_4_memory_translation_and_wx_lifecycle_tests COMMAND stage253_4_memory_translation_and_wx_lifecycle_tests)
+
+add_executable(stage253_8_aic2_exception_entry_and_vectors_tests
+    tests/unit/stage253_8_aic2_exception_entry_and_vectors_tests.cpp
+)
+target_include_directories(stage253_8_aic2_exception_entry_and_vectors_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage253_8_aic2_exception_entry_and_vectors_tests PRIVATE winios_core)
+winios_set_warnings(stage253_8_aic2_exception_entry_and_vectors_tests)
+add_test(NAME stage253_8_aic2_exception_entry_and_vectors_tests COMMAND stage253_8_aic2_exception_entry_and_vectors_tests)
+
+add_executable(stage253_13_xnu_provenance_and_continuation_tests
+    tests/unit/stage253_13_xnu_provenance_and_continuation_tests.cpp
+)
+target_include_directories(stage253_13_xnu_provenance_and_continuation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage253_13_xnu_provenance_and_continuation_tests PRIVATE winios_core)
+winios_set_warnings(stage253_13_xnu_provenance_and_continuation_tests)
+add_test(NAME stage253_13_xnu_provenance_and_continuation_tests COMMAND stage253_13_xnu_provenance_and_continuation_tests)
+
+add_executable(stage253_17_timer_scheduler_and_smp_isolation_tests
+    tests/unit/stage253_17_timer_scheduler_and_smp_isolation_tests.cpp
+)
+target_include_directories(stage253_17_timer_scheduler_and_smp_isolation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage253_17_timer_scheduler_and_smp_isolation_tests PRIVATE winios_core)
+winios_set_warnings(stage253_17_timer_scheduler_and_smp_isolation_tests)
+add_test(NAME stage253_17_timer_scheduler_and_smp_isolation_tests COMMAND stage253_17_timer_scheduler_and_smp_isolation_tests)
+
+add_executable(stage253_21_device_ipc_and_level4_review_tests
+    tests/unit/stage253_21_device_ipc_and_level4_review_tests.cpp
+)
+target_include_directories(stage253_21_device_ipc_and_level4_review_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage253_21_device_ipc_and_level4_review_tests PRIVATE winios_core)
+winios_set_warnings(stage253_21_device_ipc_and_level4_review_tests)
+add_test(NAME stage253_21_device_ipc_and_level4_review_tests COMMAND stage253_21_device_ipc_and_level4_review_tests)
+
+add_executable(stage253_23_replay_fault_injection_and_security_tests
+    tests/unit/stage253_23_replay_fault_injection_and_security_tests.cpp
+)
+target_include_directories(stage253_23_replay_fault_injection_and_security_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage253_23_replay_fault_injection_and_security_tests PRIVATE winios_core)
+winios_set_warnings(stage253_23_replay_fault_injection_and_security_tests)
+add_test(NAME stage253_23_replay_fault_injection_and_security_tests COMMAND stage253_23_replay_fault_injection_and_security_tests)
+
+# Campaign 254: Unified Physical Memory Ownership, Genuine XNU Exception Provenance & Upstream Runtime Entry
+add_executable(stage254_4_unified_memory_ownership_and_stack_lifetime_tests
+    tests/unit/stage254_4_unified_memory_ownership_and_stack_lifetime_tests.cpp
+)
+target_include_directories(stage254_4_unified_memory_ownership_and_stack_lifetime_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage254_4_unified_memory_ownership_and_stack_lifetime_tests PRIVATE winios_core)
+winios_set_warnings(stage254_4_unified_memory_ownership_and_stack_lifetime_tests)
+add_test(NAME stage254_4_unified_memory_ownership_and_stack_lifetime_tests COMMAND stage254_4_unified_memory_ownership_and_stack_lifetime_tests)
+
+add_executable(stage254_8_mmu_wx_reclamation_and_aic2_regression_tests
+    tests/unit/stage254_8_mmu_wx_reclamation_and_aic2_regression_tests.cpp
+)
+target_include_directories(stage254_8_mmu_wx_reclamation_and_aic2_regression_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage254_8_mmu_wx_reclamation_and_aic2_regression_tests PRIVATE winios_core)
+winios_set_warnings(stage254_8_mmu_wx_reclamation_and_aic2_regression_tests)
+add_test(NAME stage254_8_mmu_wx_reclamation_and_aic2_regression_tests COMMAND stage254_8_mmu_wx_reclamation_and_aic2_regression_tests)
+
+add_executable(stage254_12_macho_provenance_and_handler_80280_audit_tests
+    tests/unit/stage254_12_macho_provenance_and_handler_80280_audit_tests.cpp
+)
+target_include_directories(stage254_12_macho_provenance_and_handler_80280_audit_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage254_12_macho_provenance_and_handler_80280_audit_tests PRIVATE winios_core)
+winios_set_warnings(stage254_12_macho_provenance_and_handler_80280_audit_tests)
+add_test(NAME stage254_12_macho_provenance_and_handler_80280_audit_tests COMMAND stage254_12_macho_provenance_and_handler_80280_audit_tests)
+
+add_executable(stage254_16_xnu_vector_feasibility_and_pmap_readiness_tests
+    tests/unit/stage254_16_xnu_vector_feasibility_and_pmap_readiness_tests.cpp
+)
+target_include_directories(stage254_16_xnu_vector_feasibility_and_pmap_readiness_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage254_16_xnu_vector_feasibility_and_pmap_readiness_tests PRIVATE winios_core)
+winios_set_warnings(stage254_16_xnu_vector_feasibility_and_pmap_readiness_tests)
+add_test(NAME stage254_16_xnu_vector_feasibility_and_pmap_readiness_tests COMMAND stage254_16_xnu_vector_feasibility_and_pmap_readiness_tests)
+
+add_executable(stage254_21_scheduler_provenance_replay_and_runtime_entry_tests
+    tests/unit/stage254_21_scheduler_provenance_replay_and_runtime_entry_tests.cpp
+)
+target_include_directories(stage254_21_scheduler_provenance_replay_and_runtime_entry_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage254_21_scheduler_provenance_replay_and_runtime_entry_tests PRIVATE winios_core)
+winios_set_warnings(stage254_21_scheduler_provenance_replay_and_runtime_entry_tests)
+add_test(NAME stage254_21_scheduler_provenance_replay_and_runtime_entry_tests COMMAND stage254_21_scheduler_provenance_replay_and_runtime_entry_tests)
+
+add_executable(stage254_23_security_audit_and_level4_gate_tests
+    tests/unit/stage254_23_security_audit_and_level4_gate_tests.cpp
+)
+target_include_directories(stage254_23_security_audit_and_level4_gate_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage254_23_security_audit_and_level4_gate_tests PRIVATE winios_core)
+winios_set_warnings(stage254_23_security_audit_and_level4_gate_tests)
+add_test(NAME stage254_23_security_audit_and_level4_gate_tests COMMAND stage254_23_security_audit_and_level4_gate_tests)
+
+add_executable(stage255_5_memory_ownership_transition_and_migration_tests
+    tests/unit/stage255_5_memory_ownership_transition_and_migration_tests.cpp
+)
+target_include_directories(stage255_5_memory_ownership_transition_and_migration_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage255_5_memory_ownership_transition_and_migration_tests PRIVATE winios_core)
+winios_set_warnings(stage255_5_memory_ownership_transition_and_migration_tests)
+add_test(NAME stage255_5_memory_ownership_transition_and_migration_tests COMMAND stage255_5_memory_ownership_transition_and_migration_tests)
+
+add_executable(stage255_10_macho_wx_and_upstream_vector_integration_tests
+    tests/unit/stage255_10_macho_wx_and_upstream_vector_integration_tests.cpp
+)
+target_include_directories(stage255_10_macho_wx_and_upstream_vector_integration_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage255_10_macho_wx_and_upstream_vector_integration_tests PRIVATE winios_core)
+winios_set_warnings(stage255_10_macho_wx_and_upstream_vector_integration_tests)
+add_test(NAME stage255_10_macho_wx_and_upstream_vector_integration_tests COMMAND stage255_10_macho_wx_and_upstream_vector_integration_tests)
+
+add_executable(stage255_14_cpu_data_stack_and_fleh_irq_integration_tests
+    tests/unit/stage255_14_cpu_data_stack_and_fleh_irq_integration_tests.cpp
+)
+target_include_directories(stage255_14_cpu_data_stack_and_fleh_irq_integration_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage255_14_cpu_data_stack_and_fleh_irq_integration_tests PRIVATE winios_core)
+winios_set_warnings(stage255_14_cpu_data_stack_and_fleh_irq_integration_tests)
+add_test(NAME stage255_14_cpu_data_stack_and_fleh_irq_integration_tests COMMAND stage255_14_cpu_data_stack_and_fleh_irq_integration_tests)
+
+add_executable(stage255_18_trap_dispatcher_aic2_and_continuation_tests
+    tests/unit/stage255_18_trap_dispatcher_aic2_and_continuation_tests.cpp
+)
+target_include_directories(stage255_18_trap_dispatcher_aic2_and_continuation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage255_18_trap_dispatcher_aic2_and_continuation_tests PRIVATE winios_core)
+winios_set_warnings(stage255_18_trap_dispatcher_aic2_and_continuation_tests)
+add_test(NAME stage255_18_trap_dispatcher_aic2_and_continuation_tests COMMAND stage255_18_trap_dispatcher_aic2_and_continuation_tests)
+
+add_executable(stage255_21_scheduler_boundary_smp_and_replay_tests
+    tests/unit/stage255_21_scheduler_boundary_smp_and_replay_tests.cpp
+)
+target_include_directories(stage255_21_scheduler_boundary_smp_and_replay_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage255_21_scheduler_boundary_smp_and_replay_tests PRIVATE winios_core)
+winios_set_warnings(stage255_21_scheduler_boundary_smp_and_replay_tests)
+add_test(NAME stage255_21_scheduler_boundary_smp_and_replay_tests COMMAND stage255_21_scheduler_boundary_smp_and_replay_tests)
+
+add_executable(stage255_23_operational_experiment_and_level4_gate_tests
+    tests/unit/stage255_23_operational_experiment_and_level4_gate_tests.cpp
+)
+target_include_directories(stage255_23_operational_experiment_and_level4_gate_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage255_23_operational_experiment_and_level4_gate_tests PRIVATE winios_core)
+winios_set_warnings(stage255_23_operational_experiment_and_level4_gate_tests)
+add_test(NAME stage255_23_operational_experiment_and_level4_gate_tests COMMAND stage255_23_operational_experiment_and_level4_gate_tests)
+
+add_executable(stage256_4_baseline_discrepancy_and_upstream_identity_tests
+    tests/unit/stage256_4_baseline_discrepancy_and_upstream_identity_tests.cpp
+)
+target_include_directories(stage256_4_baseline_discrepancy_and_upstream_identity_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage256_4_baseline_discrepancy_and_upstream_identity_tests PRIVATE winios_core)
+winios_set_warnings(stage256_4_baseline_discrepancy_and_upstream_identity_tests)
+add_test(NAME stage256_4_baseline_discrepancy_and_upstream_identity_tests COMMAND stage256_4_baseline_discrepancy_and_upstream_identity_tests)
+
+add_executable(stage256_8_assembly_linker_truth_and_vector_semantics_tests
+    tests/unit/stage256_8_assembly_linker_truth_and_vector_semantics_tests.cpp
+)
+target_include_directories(stage256_8_assembly_linker_truth_and_vector_semantics_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage256_8_assembly_linker_truth_and_vector_semantics_tests PRIVATE winios_core)
+winios_set_warnings(stage256_8_assembly_linker_truth_and_vector_semantics_tests)
+add_test(NAME stage256_8_assembly_linker_truth_and_vector_semantics_tests COMMAND stage256_8_assembly_linker_truth_and_vector_semantics_tests)
+
+add_executable(stage256_13_cpu_data_saved_state_and_aic2_boundary_tests
+    tests/unit/stage256_13_cpu_data_saved_state_and_aic2_boundary_tests.cpp
+)
+target_include_directories(stage256_13_cpu_data_saved_state_and_aic2_boundary_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage256_13_cpu_data_saved_state_and_aic2_boundary_tests PRIVATE winios_core)
+winios_set_warnings(stage256_13_cpu_data_saved_state_and_aic2_boundary_tests)
+add_test(NAME stage256_13_cpu_data_saved_state_and_aic2_boundary_tests COMMAND stage256_13_cpu_data_saved_state_and_aic2_boundary_tests)
+
+add_executable(stage256_18_trap_dependency_compilation_and_eret_tests
+    tests/unit/stage256_18_trap_dependency_compilation_and_eret_tests.cpp
+)
+target_include_directories(stage256_18_trap_dependency_compilation_and_eret_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage256_18_trap_dependency_compilation_and_eret_tests PRIVATE winios_core)
+winios_set_warnings(stage256_18_trap_dependency_compilation_and_eret_tests)
+add_test(NAME stage256_18_trap_dependency_compilation_and_eret_tests COMMAND stage256_18_trap_dependency_compilation_and_eret_tests)
+
+add_executable(stage256_21_smp_isolation_adversarial_and_provenance_auditor_tests
+    tests/unit/stage256_21_smp_isolation_adversarial_and_provenance_auditor_tests.cpp
+)
+target_include_directories(stage256_21_smp_isolation_adversarial_and_provenance_auditor_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage256_21_smp_isolation_adversarial_and_provenance_auditor_tests PRIVATE winios_core)
+winios_set_warnings(stage256_21_smp_isolation_adversarial_and_provenance_auditor_tests)
+add_test(NAME stage256_21_smp_isolation_adversarial_and_provenance_auditor_tests COMMAND stage256_21_smp_isolation_adversarial_and_provenance_auditor_tests)
+
+add_executable(stage256_23_end_to_end_trace_and_maturity_gate_tests
+    tests/unit/stage256_23_end_to_end_trace_and_maturity_gate_tests.cpp
+)
+target_include_directories(stage256_23_end_to_end_trace_and_maturity_gate_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage256_23_end_to_end_trace_and_maturity_gate_tests PRIVATE winios_core)
+winios_set_warnings(stage256_23_end_to_end_trace_and_maturity_gate_tests)
+add_test(NAME stage256_23_end_to_end_trace_and_maturity_gate_tests COMMAND stage256_23_end_to_end_trace_and_maturity_gate_tests)
+
+add_executable(stage257_5_saved_state_abi_and_memory_ownership_tests
+    tests/unit/stage257_5_saved_state_abi_and_memory_ownership_tests.cpp
+)
+target_include_directories(stage257_5_saved_state_abi_and_memory_ownership_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage257_5_saved_state_abi_and_memory_ownership_tests PRIVATE winios_core)
+winios_set_warnings(stage257_5_saved_state_abi_and_memory_ownership_tests)
+add_test(NAME stage257_5_saved_state_abi_and_memory_ownership_tests COMMAND stage257_5_saved_state_abi_and_memory_ownership_tests)
+
+add_executable(stage257_8_register_preservation_and_exception_entry_tests
+    tests/unit/stage257_8_register_preservation_and_exception_entry_tests.cpp
+)
+target_include_directories(stage257_8_register_preservation_and_exception_entry_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage257_8_register_preservation_and_exception_entry_tests PRIVATE winios_core)
+winios_set_warnings(stage257_8_register_preservation_and_exception_entry_tests)
+add_test(NAME stage257_8_register_preservation_and_exception_entry_tests COMMAND stage257_8_register_preservation_and_exception_entry_tests)
+
+add_executable(stage257_12_vector_staging_wx_and_vbar_tests
+    tests/unit/stage257_12_vector_staging_wx_and_vbar_tests.cpp
+)
+target_include_directories(stage257_12_vector_staging_wx_and_vbar_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage257_12_vector_staging_wx_and_vbar_tests PRIVATE winios_core)
+winios_set_warnings(stage257_12_vector_staging_wx_and_vbar_tests)
+add_test(NAME stage257_12_vector_staging_wx_and_vbar_tests COMMAND stage257_12_vector_staging_wx_and_vbar_tests)
+
+add_executable(stage257_16_aic2_ack_eoi_and_eret_lifecycle_tests
+    tests/unit/stage257_16_aic2_ack_eoi_and_eret_lifecycle_tests.cpp
+)
+target_include_directories(stage257_16_aic2_ack_eoi_and_eret_lifecycle_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage257_16_aic2_ack_eoi_and_eret_lifecycle_tests PRIVATE winios_core)
+winios_set_warnings(stage257_16_aic2_ack_eoi_and_eret_lifecycle_tests)
+add_test(NAME stage257_16_aic2_ack_eoi_and_eret_lifecycle_tests COMMAND stage257_16_aic2_ack_eoi_and_eret_lifecycle_tests)
+
+add_executable(stage257_20_image_reconciliation_smp_and_provenance_tests
+    tests/unit/stage257_20_image_reconciliation_smp_and_provenance_tests.cpp
+)
+target_include_directories(stage257_20_image_reconciliation_smp_and_provenance_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage257_20_image_reconciliation_smp_and_provenance_tests PRIVATE winios_core)
+winios_set_warnings(stage257_20_image_reconciliation_smp_and_provenance_tests)
+add_test(NAME stage257_20_image_reconciliation_smp_and_provenance_tests COMMAND stage257_20_image_reconciliation_smp_and_provenance_tests)
+
+add_executable(stage257_23_adversarial_auditor_and_maturity_gate_tests
+    tests/unit/stage257_23_adversarial_auditor_and_maturity_gate_tests.cpp
+)
+target_include_directories(stage257_23_adversarial_auditor_and_maturity_gate_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage257_23_adversarial_auditor_and_maturity_gate_tests PRIVATE winios_core)
+winios_set_warnings(stage257_23_adversarial_auditor_and_maturity_gate_tests)
+add_test(NAME stage257_23_adversarial_auditor_and_maturity_gate_tests COMMAND stage257_23_adversarial_auditor_and_maturity_gate_tests)
+
+add_executable(stage258_4_saved_state_word_count_and_integration_tests
+    tests/unit/stage258_4_saved_state_word_count_and_integration_tests.cpp
+)
+target_include_directories(stage258_4_saved_state_word_count_and_integration_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage258_4_saved_state_word_count_and_integration_tests PRIVATE winios_core)
+winios_set_warnings(stage258_4_saved_state_word_count_and_integration_tests)
+add_test(NAME stage258_4_saved_state_word_count_and_integration_tests COMMAND stage258_4_saved_state_word_count_and_integration_tests)
+
+add_executable(stage258_8_full_31_register_save_restore_tests
+    tests/unit/stage258_8_full_31_register_save_restore_tests.cpp
+)
+target_include_directories(stage258_8_full_31_register_save_restore_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage258_8_full_31_register_save_restore_tests PRIVATE winios_core)
+winios_set_warnings(stage258_8_full_31_register_save_restore_tests)
+add_test(NAME stage258_8_full_31_register_save_restore_tests COMMAND stage258_8_full_31_register_save_restore_tests)
+
+add_executable(stage258_12_interrupt_stack_nesting_and_vector_staging_tests
+    tests/unit/stage258_12_interrupt_stack_nesting_and_vector_staging_tests.cpp
+)
+target_include_directories(stage258_12_interrupt_stack_nesting_and_vector_staging_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage258_12_interrupt_stack_nesting_and_vector_staging_tests PRIVATE winios_core)
+winios_set_warnings(stage258_12_interrupt_stack_nesting_and_vector_staging_tests)
+add_test(NAME stage258_12_interrupt_stack_nesting_and_vector_staging_tests COMMAND stage258_12_interrupt_stack_nesting_and_vector_staging_tests)
+
+add_executable(stage258_16_guest_aic2_mmio_ack_eoi_tests
+    tests/unit/stage258_16_guest_aic2_mmio_ack_eoi_tests.cpp
+)
+target_include_directories(stage258_16_guest_aic2_mmio_ack_eoi_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage258_16_guest_aic2_mmio_ack_eoi_tests PRIVATE winios_core)
+winios_set_warnings(stage258_16_guest_aic2_mmio_ack_eoi_tests)
+add_test(NAME stage258_16_guest_aic2_mmio_ack_eoi_tests COMMAND stage258_16_guest_aic2_mmio_ack_eoi_tests)
+
+add_executable(stage258_20_eret_continuation_and_six_core_smp_tests
+    tests/unit/stage258_20_eret_continuation_and_six_core_smp_tests.cpp
+)
+target_include_directories(stage258_20_eret_continuation_and_six_core_smp_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage258_20_eret_continuation_and_six_core_smp_tests PRIVATE winios_core)
+winios_set_warnings(stage258_20_eret_continuation_and_six_core_smp_tests)
+add_test(NAME stage258_20_eret_continuation_and_six_core_smp_tests COMMAND stage258_20_eret_continuation_and_six_core_smp_tests)
+
+add_executable(stage258_23_adversarial_lifecycle_and_maturity_gate_tests
+    tests/unit/stage258_23_adversarial_lifecycle_and_maturity_gate_tests.cpp
+)
+target_include_directories(stage258_23_adversarial_lifecycle_and_maturity_gate_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage258_23_adversarial_lifecycle_and_maturity_gate_tests PRIVATE winios_core)
+winios_set_warnings(stage258_23_adversarial_lifecycle_and_maturity_gate_tests)
+add_test(NAME stage258_23_adversarial_lifecycle_and_maturity_gate_tests COMMAND stage258_23_adversarial_lifecycle_and_maturity_gate_tests)
+
+# ==============================================================================
+# Campaign 259 Targets: Authoritative XNU Saved-State ABI, Complete Context,
+# End-to-End Guest IRQ Execution & Source-to-Binary Verification (Stages 259.0 - 259.24)
+# ==============================================================================
+
+add_executable(stage259_4_upstream_abi_and_layout_verification_tests
+    tests/unit/stage259_4_upstream_abi_and_layout_verification_tests.cpp
+)
+target_include_directories(stage259_4_upstream_abi_and_layout_verification_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage259_4_upstream_abi_and_layout_verification_tests PRIVATE winios_core)
+winios_set_warnings(stage259_4_upstream_abi_and_layout_verification_tests)
+add_test(NAME stage259_4_upstream_abi_and_layout_verification_tests COMMAND stage259_4_upstream_abi_and_layout_verification_tests)
+
+add_executable(stage259_8_complete_context_save_restore_tests
+    tests/unit/stage259_8_complete_context_save_restore_tests.cpp
+)
+target_include_directories(stage259_8_complete_context_save_restore_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage259_8_complete_context_save_restore_tests PRIVATE winios_core)
+winios_set_warnings(stage259_8_complete_context_save_restore_tests)
+add_test(NAME stage259_8_complete_context_save_restore_tests COMMAND stage259_8_complete_context_save_restore_tests)
+
+add_executable(stage259_12_stack_ownership_cache_and_wx_tests
+    tests/unit/stage259_12_stack_ownership_cache_and_wx_tests.cpp
+)
+target_include_directories(stage259_12_stack_ownership_cache_and_wx_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage259_12_stack_ownership_cache_and_wx_tests PRIVATE winios_core)
+winios_set_warnings(stage259_12_stack_ownership_cache_and_wx_tests)
+add_test(NAME stage259_12_stack_ownership_cache_and_wx_tests COMMAND stage259_12_stack_ownership_cache_and_wx_tests)
+
+add_executable(stage259_16_single_end_to_end_exception_lifecycle_tests
+    tests/unit/stage259_16_single_end_to_end_exception_lifecycle_tests.cpp
+)
+target_include_directories(stage259_16_single_end_to_end_exception_lifecycle_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage259_16_single_end_to_end_exception_lifecycle_tests PRIVATE winios_core)
+winios_set_warnings(stage259_16_single_end_to_end_exception_lifecycle_tests)
+add_test(NAME stage259_16_single_end_to_end_exception_lifecycle_tests COMMAND stage259_16_single_end_to_end_exception_lifecycle_tests)
+
+add_executable(stage259_20_eret_continuation_smp_and_provenance_tests
+    tests/unit/stage259_20_eret_continuation_smp_and_provenance_tests.cpp
+)
+target_include_directories(stage259_20_eret_continuation_smp_and_provenance_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage259_20_eret_continuation_smp_and_provenance_tests PRIVATE winios_core)
+winios_set_warnings(stage259_20_eret_continuation_smp_and_provenance_tests)
+add_test(NAME stage259_20_eret_continuation_smp_and_provenance_tests COMMAND stage259_20_eret_continuation_smp_and_provenance_tests)
+
+add_executable(stage259_23_adversarial_lifecycle_and_maturity_gate_tests
+    tests/unit/stage259_23_adversarial_lifecycle_and_maturity_gate_tests.cpp
+)
+target_include_directories(stage259_23_adversarial_lifecycle_and_maturity_gate_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage259_23_adversarial_lifecycle_and_maturity_gate_tests PRIVATE winios_core)
+winios_set_warnings(stage259_23_adversarial_lifecycle_and_maturity_gate_tests)
+add_test(NAME stage259_23_adversarial_lifecycle_and_maturity_gate_tests COMMAND stage259_23_adversarial_lifecycle_and_maturity_gate_tests)
+
+# =============================================================================
+# Campaign 260 Test Suites
+# =============================================================================
+
+add_executable(stage260_4_authoritative_xnu_abi_tests
+    tests/unit/stage260_4_authoritative_xnu_abi_tests.cpp
+)
+target_include_directories(stage260_4_authoritative_xnu_abi_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage260_4_authoritative_xnu_abi_tests PRIVATE winios_core)
+winios_set_warnings(stage260_4_authoritative_xnu_abi_tests)
+add_test(NAME stage260_4_authoritative_xnu_abi_tests COMMAND stage260_4_authoritative_xnu_abi_tests)
+
+add_executable(stage260_8_exception_frame_and_provenance_tests
+    tests/unit/stage260_8_exception_frame_and_provenance_tests.cpp
+)
+target_include_directories(stage260_8_exception_frame_and_provenance_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage260_8_exception_frame_and_provenance_tests PRIVATE winios_core)
+winios_set_warnings(stage260_8_exception_frame_and_provenance_tests)
+add_test(NAME stage260_8_exception_frame_and_provenance_tests COMMAND stage260_8_exception_frame_and_provenance_tests)
+
+add_executable(stage260_12_zone_allocator_foundation_tests
+    tests/unit/stage260_12_zone_allocator_foundation_tests.cpp
+)
+target_include_directories(stage260_12_zone_allocator_foundation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage260_12_zone_allocator_foundation_tests PRIVATE winios_core)
+winios_set_warnings(stage260_12_zone_allocator_foundation_tests)
+add_test(NAME stage260_12_zone_allocator_foundation_tests COMMAND stage260_12_zone_allocator_foundation_tests)
+
+add_executable(stage260_16_timer_architecture_and_delivery_tests
+    tests/unit/stage260_16_timer_architecture_and_delivery_tests.cpp
+)
+target_include_directories(stage260_16_timer_architecture_and_delivery_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage260_16_timer_architecture_and_delivery_tests PRIVATE winios_core)
+winios_set_warnings(stage260_16_timer_architecture_and_delivery_tests)
+add_test(NAME stage260_16_timer_architecture_and_delivery_tests COMMAND stage260_16_timer_architecture_and_delivery_tests)
+
+add_executable(stage260_20_periodic_tick_and_smp_integration_tests
+    tests/unit/stage260_20_periodic_tick_and_smp_integration_tests.cpp
+)
+target_include_directories(stage260_20_periodic_tick_and_smp_integration_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage260_20_periodic_tick_and_smp_integration_tests PRIVATE winios_core)
+winios_set_warnings(stage260_20_periodic_tick_and_smp_integration_tests)
+add_test(NAME stage260_20_periodic_tick_and_smp_integration_tests COMMAND stage260_20_periodic_tick_and_smp_integration_tests)
+
+add_executable(stage260_23_adversarial_maturity_and_regression_tests
+    tests/unit/stage260_23_adversarial_maturity_and_regression_tests.cpp
+)
+target_include_directories(stage260_23_adversarial_maturity_and_regression_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage260_23_adversarial_maturity_and_regression_tests PRIVATE winios_core)
+winios_set_warnings(stage260_23_adversarial_maturity_and_regression_tests)
+add_test(NAME stage260_23_adversarial_maturity_and_regression_tests COMMAND stage260_23_adversarial_maturity_and_regression_tests)
+
+# =============================================================================
+# Campaign 261 Test Suites
+# =============================================================================
+
+add_executable(stage261_5_canonical_memory_map_and_allocator_tests
+    tests/unit/stage261_5_canonical_memory_map_and_allocator_tests.cpp
+)
+target_include_directories(stage261_5_canonical_memory_map_and_allocator_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage261_5_canonical_memory_map_and_allocator_tests PRIVATE winios_core)
+winios_set_warnings(stage261_5_canonical_memory_map_and_allocator_tests)
+add_test(NAME stage261_5_canonical_memory_map_and_allocator_tests COMMAND stage261_5_canonical_memory_map_and_allocator_tests)
+
+add_executable(stage261_8_six_core_stack_and_guard_tests
+    tests/unit/stage261_8_six_core_stack_and_guard_tests.cpp
+)
+target_include_directories(stage261_8_six_core_stack_and_guard_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage261_8_six_core_stack_and_guard_tests PRIVATE winios_core)
+winios_set_warnings(stage261_8_six_core_stack_and_guard_tests)
+add_test(NAME stage261_8_six_core_stack_and_guard_tests COMMAND stage261_8_six_core_stack_and_guard_tests)
+
+add_executable(stage261_11_arm64e_pac_and_abi_tests
+    tests/unit/stage261_11_arm64e_pac_and_abi_tests.cpp
+)
+target_include_directories(stage261_11_arm64e_pac_and_abi_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage261_11_arm64e_pac_and_abi_tests PRIVATE winios_core)
+winios_set_warnings(stage261_11_arm64e_pac_and_abi_tests)
+add_test(NAME stage261_11_arm64e_pac_and_abi_tests COMMAND stage261_11_arm64e_pac_and_abi_tests)
+
+add_executable(stage261_15_exception_save_restore_and_adversarial_tests
+    tests/unit/stage261_15_exception_save_restore_and_adversarial_tests.cpp
+)
+target_include_directories(stage261_15_exception_save_restore_and_adversarial_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage261_15_exception_save_restore_and_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage261_15_exception_save_restore_and_adversarial_tests)
+add_test(NAME stage261_15_exception_save_restore_and_adversarial_tests COMMAND stage261_15_exception_save_restore_and_adversarial_tests)
+
+add_executable(stage261_19_timer_semantics_aic2_trace_and_smp_tests
+    tests/unit/stage261_19_timer_semantics_aic2_trace_and_smp_tests.cpp
+)
+target_include_directories(stage261_19_timer_semantics_aic2_trace_and_smp_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage261_19_timer_semantics_aic2_trace_and_smp_tests PRIVATE winios_core)
+winios_set_warnings(stage261_19_timer_semantics_aic2_trace_and_smp_tests)
+add_test(NAME stage261_19_timer_semantics_aic2_trace_and_smp_tests COMMAND stage261_19_timer_semantics_aic2_trace_and_smp_tests)
+
+add_executable(stage261_23_independent_auditor_and_maturity_tests
+    tests/unit/stage261_23_independent_auditor_and_maturity_tests.cpp
+)
+target_include_directories(stage261_23_independent_auditor_and_maturity_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage261_23_independent_auditor_and_maturity_tests PRIVATE winios_core)
+winios_set_warnings(stage261_23_independent_auditor_and_maturity_tests)
+add_test(NAME stage261_23_independent_auditor_and_maturity_tests COMMAND stage261_23_independent_auditor_and_maturity_tests)
+
+# =============================================================================
+# Campaign 262: Exception Context Integrity, Dual-Stack Guard Isolation,
+#               Nested Exception Safety, Timer Catch-Up & Independent Verification
+# =============================================================================
+
+add_executable(stage262_6_exception_context_and_sp_tests
+    tests/unit/stage262_6_exception_context_and_sp_tests.cpp
+)
+target_include_directories(stage262_6_exception_context_and_sp_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage262_6_exception_context_and_sp_tests PRIVATE winios_core)
+winios_set_warnings(stage262_6_exception_context_and_sp_tests)
+add_test(NAME stage262_6_exception_context_and_sp_tests COMMAND stage262_6_exception_context_and_sp_tests)
+
+add_executable(stage262_11_dual_stack_guard_and_nesting_tests
+    tests/unit/stage262_11_dual_stack_guard_and_nesting_tests.cpp
+)
+target_include_directories(stage262_11_dual_stack_guard_and_nesting_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage262_11_dual_stack_guard_and_nesting_tests PRIVATE winios_core)
+winios_set_warnings(stage262_11_dual_stack_guard_and_nesting_tests)
+add_test(NAME stage262_11_dual_stack_guard_and_nesting_tests COMMAND stage262_11_dual_stack_guard_and_nesting_tests)
+
+add_executable(stage262_15_exception_binary_and_adversarial_tests
+    tests/unit/stage262_15_exception_binary_and_adversarial_tests.cpp
+)
+target_include_directories(stage262_15_exception_binary_and_adversarial_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage262_15_exception_binary_and_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage262_15_exception_binary_and_adversarial_tests)
+add_test(NAME stage262_15_exception_binary_and_adversarial_tests COMMAND stage262_15_exception_binary_and_adversarial_tests)
+
+add_executable(stage262_18_timer_catch_up_and_coalescing_tests
+    tests/unit/stage262_18_timer_catch_up_and_coalescing_tests.cpp
+)
+target_include_directories(stage262_18_timer_catch_up_and_coalescing_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage262_18_timer_catch_up_and_coalescing_tests PRIVATE winios_core)
+winios_set_warnings(stage262_18_timer_catch_up_and_coalescing_tests)
+add_test(NAME stage262_18_timer_catch_up_and_coalescing_tests COMMAND stage262_18_timer_catch_up_and_coalescing_tests)
+
+add_executable(stage262_21_independent_auditor_and_mutation_tests
+    tests/unit/stage262_21_independent_auditor_and_mutation_tests.cpp
+)
+target_include_directories(stage262_21_independent_auditor_and_mutation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage262_21_independent_auditor_and_mutation_tests PRIVATE winios_core)
+winios_set_warnings(stage262_21_independent_auditor_and_mutation_tests)
+add_test(NAME stage262_21_independent_auditor_and_mutation_tests COMMAND stage262_21_independent_auditor_and_mutation_tests)
+
+add_executable(stage262_24_maturity_and_regression_tests
+    tests/unit/stage262_24_maturity_and_regression_tests.cpp
+)
+target_include_directories(stage262_24_maturity_and_regression_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage262_24_maturity_and_regression_tests PRIVATE winios_core)
+winios_set_warnings(stage262_24_maturity_and_regression_tests)
+add_test(NAME stage262_24_maturity_and_regression_tests COMMAND stage262_24_maturity_and_regression_tests)
+
+# =============================================================================
+# Campaign 263: Dual-Origin Exception Integrity, PAC Frames, Nested Safety,
+#               Timer Overflow Hardening & Binary Provenance
+# =============================================================================
+
+add_executable(stage263_4_abi_pac_profiles_and_frame_layout_tests
+    tests/unit/stage263_4_abi_pac_profiles_and_frame_layout_tests.cpp
+)
+target_include_directories(stage263_4_abi_pac_profiles_and_frame_layout_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage263_4_abi_pac_profiles_and_frame_layout_tests PRIVATE winios_core)
+winios_set_warnings(stage263_4_abi_pac_profiles_and_frame_layout_tests)
+add_test(NAME stage263_4_abi_pac_profiles_and_frame_layout_tests COMMAND stage263_4_abi_pac_profiles_and_frame_layout_tests)
+
+add_executable(stage263_11_dual_origin_pac_and_adversarial_tests
+    tests/unit/stage263_11_dual_origin_pac_and_adversarial_tests.cpp
+)
+target_include_directories(stage263_11_dual_origin_pac_and_adversarial_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage263_11_dual_origin_pac_and_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage263_11_dual_origin_pac_and_adversarial_tests)
+add_test(NAME stage263_11_dual_origin_pac_and_adversarial_tests COMMAND stage263_11_dual_origin_pac_and_adversarial_tests)
+
+add_executable(stage263_14_nested_exception_and_auditor_diagnostic_tests
+    tests/unit/stage263_14_nested_exception_and_auditor_diagnostic_tests.cpp
+)
+target_include_directories(stage263_14_nested_exception_and_auditor_diagnostic_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage263_14_nested_exception_and_auditor_diagnostic_tests PRIVATE winios_core)
+winios_set_warnings(stage263_14_nested_exception_and_auditor_diagnostic_tests)
+add_test(NAME stage263_14_nested_exception_and_auditor_diagnostic_tests COMMAND stage263_14_nested_exception_and_auditor_diagnostic_tests)
+
+add_executable(stage263_16_memory_map_allocator_and_adversarial_tests
+    tests/unit/stage263_16_memory_map_allocator_and_adversarial_tests.cpp
+)
+target_include_directories(stage263_16_memory_map_allocator_and_adversarial_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage263_16_memory_map_allocator_and_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage263_16_memory_map_allocator_and_adversarial_tests)
+add_test(NAME stage263_16_memory_map_allocator_and_adversarial_tests COMMAND stage263_16_memory_map_allocator_and_adversarial_tests)
+
+add_executable(stage263_20_timer_hardening_oracle_and_aic2_tests
+    tests/unit/stage263_20_timer_hardening_oracle_and_aic2_tests.cpp
+)
+target_include_directories(stage263_20_timer_hardening_oracle_and_aic2_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage263_20_timer_hardening_oracle_and_aic2_tests PRIVATE winios_core)
+winios_set_warnings(stage263_20_timer_hardening_oracle_and_aic2_tests)
+add_test(NAME stage263_20_timer_hardening_oracle_and_aic2_tests COMMAND stage263_20_timer_hardening_oracle_and_aic2_tests)
+
+add_executable(stage263_24_six_core_provenance_and_maturity_tests
+    tests/unit/stage263_24_six_core_provenance_and_maturity_tests.cpp
+)
+target_include_directories(stage263_24_six_core_provenance_and_maturity_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage263_24_six_core_provenance_and_maturity_tests PRIVATE winios_core)
+winios_set_warnings(stage263_24_six_core_provenance_and_maturity_tests)
+add_test(NAME stage263_24_six_core_provenance_and_maturity_tests COMMAND stage263_24_six_core_provenance_and_maturity_tests)
+
+# =============================================================================
+# Campaign 264: Independent ARM64/ARM64e ABI Verification, PAC State Integrity,
+#               Exception Binary Conformance, Memory Ownership & Reproducible Evidence
+# =============================================================================
+
+add_executable(stage264_6_abi_upstream_audit_and_authoritative_frame_tests
+    tests/unit/stage264_6_abi_upstream_audit_and_authoritative_frame_tests.cpp
+)
+target_include_directories(stage264_6_abi_upstream_audit_and_authoritative_frame_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage264_6_abi_upstream_audit_and_authoritative_frame_tests PRIVATE winios_core)
+winios_set_warnings(stage264_6_abi_upstream_audit_and_authoritative_frame_tests)
+add_test(NAME stage264_6_abi_upstream_audit_and_authoritative_frame_tests COMMAND stage264_6_abi_upstream_audit_and_authoritative_frame_tests)
+
+add_executable(stage264_12_dual_origin_entry_restore_and_oracle_tests
+    tests/unit/stage264_12_dual_origin_entry_restore_and_oracle_tests.cpp
+)
+target_include_directories(stage264_12_dual_origin_entry_restore_and_oracle_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage264_12_dual_origin_entry_restore_and_oracle_tests PRIVATE winios_core)
+winios_set_warnings(stage264_12_dual_origin_entry_restore_and_oracle_tests)
+add_test(NAME stage264_12_dual_origin_entry_restore_and_oracle_tests COMMAND stage264_12_dual_origin_entry_restore_and_oracle_tests)
+
+add_executable(stage264_14_nested_daif_and_stack_high_water_tests
+    tests/unit/stage264_14_nested_daif_and_stack_high_water_tests.cpp
+)
+target_include_directories(stage264_14_nested_daif_and_stack_high_water_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage264_14_nested_daif_and_stack_high_water_tests PRIVATE winios_core)
+winios_set_warnings(stage264_14_nested_daif_and_stack_high_water_tests)
+add_test(NAME stage264_14_nested_daif_and_stack_high_water_tests COMMAND stage264_14_nested_daif_and_stack_high_water_tests)
+
+add_executable(stage264_16_memory_migration_and_ownership_allocator_tests
+    tests/unit/stage264_16_memory_migration_and_ownership_allocator_tests.cpp
+)
+target_include_directories(stage264_16_memory_migration_and_ownership_allocator_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage264_16_memory_migration_and_ownership_allocator_tests PRIVATE winios_core)
+winios_set_warnings(stage264_16_memory_migration_and_ownership_allocator_tests)
+add_test(NAME stage264_16_memory_migration_and_ownership_allocator_tests COMMAND stage264_16_memory_migration_and_ownership_allocator_tests)
+
+add_executable(stage264_20_timer_property_testing_and_aic2_trace_tests
+    tests/unit/stage264_20_timer_property_testing_and_aic2_trace_tests.cpp
+)
+target_include_directories(stage264_20_timer_property_testing_and_aic2_trace_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage264_20_timer_property_testing_and_aic2_trace_tests PRIVATE winios_core)
+winios_set_warnings(stage264_20_timer_property_testing_and_aic2_trace_tests)
+add_test(NAME stage264_20_timer_property_testing_and_aic2_trace_tests COMMAND stage264_20_timer_property_testing_and_aic2_trace_tests)
+
+add_executable(stage264_24_six_core_mutation_campaign_and_maturity_tests
+    tests/unit/stage264_24_six_core_mutation_campaign_and_maturity_tests.cpp
+)
+target_include_directories(stage264_24_six_core_mutation_campaign_and_maturity_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage264_24_six_core_mutation_campaign_and_maturity_tests PRIVATE winios_core)
+winios_set_warnings(stage264_24_six_core_mutation_campaign_and_maturity_tests)
+add_test(NAME stage264_24_six_core_mutation_campaign_and_maturity_tests COMMAND stage264_24_six_core_mutation_campaign_and_maturity_tests)
+
+# =============================================================================
+# Campaign 265: ARM64 Instruction-Encoding Recovery, Six-Core Stack Geometry
+#               PAC ABI Truth, Exception Reproduction & Binary Provenance
+# =============================================================================
+
+add_executable(stage265_4_instruction_decoder_and_encoding_recovery_tests
+    tests/unit/stage265_4_instruction_decoder_and_encoding_recovery_tests.cpp
+)
+target_include_directories(stage265_4_instruction_decoder_and_encoding_recovery_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage265_4_instruction_decoder_and_encoding_recovery_tests PRIVATE winios_core)
+winios_set_warnings(stage265_4_instruction_decoder_and_encoding_recovery_tests)
+add_test(NAME stage265_4_instruction_decoder_and_encoding_recovery_tests COMMAND stage265_4_instruction_decoder_and_encoding_recovery_tests)
+
+add_executable(stage265_7_pac_abi_truth_and_frame_policy_tests
+    tests/unit/stage265_7_pac_abi_truth_and_frame_policy_tests.cpp
+)
+target_include_directories(stage265_7_pac_abi_truth_and_frame_policy_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage265_7_pac_abi_truth_and_frame_policy_tests PRIVATE winios_core)
+winios_set_warnings(stage265_7_pac_abi_truth_and_frame_policy_tests)
+add_test(NAME stage265_7_pac_abi_truth_and_frame_policy_tests COMMAND stage265_7_pac_abi_truth_and_frame_policy_tests)
+
+add_executable(stage265_12_reconstructed_stack_geometry_and_ownership_tests
+    tests/unit/stage265_12_reconstructed_stack_geometry_and_ownership_tests.cpp
+)
+target_include_directories(stage265_12_reconstructed_stack_geometry_and_ownership_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage265_12_reconstructed_stack_geometry_and_ownership_tests PRIVATE winios_core)
+winios_set_warnings(stage265_12_reconstructed_stack_geometry_and_ownership_tests)
+add_test(NAME stage265_12_reconstructed_stack_geometry_and_ownership_tests COMMAND stage265_12_reconstructed_stack_geometry_and_ownership_tests)
+
+add_executable(stage265_17_corrected_entry_restore_and_state_oracle_tests
+    tests/unit/stage265_17_corrected_entry_restore_and_state_oracle_tests.cpp
+)
+target_include_directories(stage265_17_corrected_entry_restore_and_state_oracle_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage265_17_corrected_entry_restore_and_state_oracle_tests PRIVATE winios_core)
+winios_set_warnings(stage265_17_corrected_entry_restore_and_state_oracle_tests)
+add_test(NAME stage265_17_corrected_entry_restore_and_state_oracle_tests COMMAND stage265_17_corrected_entry_restore_and_state_oracle_tests)
+
+add_executable(stage265_21_timer_independent_oracle_and_aic2_trace_tests
+    tests/unit/stage265_21_timer_independent_oracle_and_aic2_trace_tests.cpp
+)
+target_include_directories(stage265_21_timer_independent_oracle_and_aic2_trace_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage265_21_timer_independent_oracle_and_aic2_trace_tests PRIVATE winios_core)
+winios_set_warnings(stage265_21_timer_independent_oracle_and_aic2_trace_tests)
+add_test(NAME stage265_21_timer_independent_oracle_and_aic2_trace_tests COMMAND stage265_21_timer_independent_oracle_and_aic2_trace_tests)
+
+add_executable(stage265_24_mutation_campaign_provenance_and_maturity_tests
+    tests/unit/stage265_24_mutation_campaign_provenance_and_maturity_tests.cpp
+)
+target_include_directories(stage265_24_mutation_campaign_provenance_and_maturity_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage265_24_mutation_campaign_provenance_and_maturity_tests PRIVATE winios_core)
+winios_set_warnings(stage265_24_mutation_campaign_provenance_and_maturity_tests)
+add_test(NAME stage265_24_mutation_campaign_provenance_and_maturity_tests COMMAND stage265_24_mutation_campaign_provenance_and_maturity_tests)
+
+# -----------------------------------------------------------------------------
+# Campaign 266: Stages 266.0 - 266.24 Engineering Test Targets
+# -----------------------------------------------------------------------------
+add_executable(stage266_5_el1_stack_guard_enforcement_and_entry_restore_tests
+    tests/unit/stage266_5_el1_stack_guard_enforcement_and_entry_restore_tests.cpp
+)
+target_include_directories(stage266_5_el1_stack_guard_enforcement_and_entry_restore_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage266_5_el1_stack_guard_enforcement_and_entry_restore_tests PRIVATE winios_core)
+winios_set_warnings(stage266_5_el1_stack_guard_enforcement_and_entry_restore_tests)
+add_test(NAME stage266_5_el1_stack_guard_enforcement_and_entry_restore_tests COMMAND stage266_5_el1_stack_guard_enforcement_and_entry_restore_tests)
+
+add_executable(stage266_10_512_frame_inventory_migration_and_allocator_tests
+    tests/unit/stage266_10_512_frame_inventory_migration_and_allocator_tests.cpp
+)
+target_include_directories(stage266_10_512_frame_inventory_migration_and_allocator_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage266_10_512_frame_inventory_migration_and_allocator_tests PRIVATE winios_core)
+winios_set_warnings(stage266_10_512_frame_inventory_migration_and_allocator_tests)
+add_test(NAME stage266_10_512_frame_inventory_migration_and_allocator_tests COMMAND stage266_10_512_frame_inventory_migration_and_allocator_tests)
+
+add_executable(stage266_13_pac_jophash_semantics_and_instruction_decoder_tests
+    tests/unit/stage266_13_pac_jophash_semantics_and_instruction_decoder_tests.cpp
+)
+target_include_directories(stage266_13_pac_jophash_semantics_and_instruction_decoder_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage266_13_pac_jophash_semantics_and_instruction_decoder_tests PRIVATE winios_core)
+winios_set_warnings(stage266_13_pac_jophash_semantics_and_instruction_decoder_tests)
+add_test(NAME stage266_13_pac_jophash_semantics_and_instruction_decoder_tests COMMAND stage266_13_pac_jophash_semantics_and_instruction_decoder_tests)
+
+add_executable(stage266_16_saved_state_oracle_daif_and_separate_highwater_tests
+    tests/unit/stage266_16_saved_state_oracle_daif_and_separate_highwater_tests.cpp
+)
+target_include_directories(stage266_16_saved_state_oracle_daif_and_separate_highwater_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage266_16_saved_state_oracle_daif_and_separate_highwater_tests PRIVATE winios_core)
+winios_set_warnings(stage266_16_saved_state_oracle_daif_and_separate_highwater_tests)
+add_test(NAME stage266_16_saved_state_oracle_daif_and_separate_highwater_tests COMMAND stage266_16_saved_state_oracle_daif_and_separate_highwater_tests)
+
+add_executable(stage266_20_timer_oracle_aic2_mapping_and_six_core_tests
+    tests/unit/stage266_20_timer_oracle_aic2_mapping_and_six_core_tests.cpp
+)
+target_include_directories(stage266_20_timer_oracle_aic2_mapping_and_six_core_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage266_20_timer_oracle_aic2_mapping_and_six_core_tests PRIVATE winios_core)
+winios_set_warnings(stage266_20_timer_oracle_aic2_mapping_and_six_core_tests)
+add_test(NAME stage266_20_timer_oracle_aic2_mapping_and_six_core_tests COMMAND stage266_20_timer_oracle_aic2_mapping_and_six_core_tests)
+
+add_executable(stage266_24_provenance_mutation_campaign_and_maturity_tests
+    tests/unit/stage266_24_provenance_mutation_campaign_and_maturity_tests.cpp
+)
+target_include_directories(stage266_24_provenance_mutation_campaign_and_maturity_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage266_24_provenance_mutation_campaign_and_maturity_tests PRIVATE winios_core)
+winios_set_warnings(stage266_24_provenance_mutation_campaign_and_maturity_tests)
+add_test(NAME stage266_24_provenance_mutation_campaign_and_maturity_tests COMMAND stage266_24_provenance_mutation_campaign_and_maturity_tests)
+
+add_executable(stage266_boot_mmu_architecture_page_walks_and_tlb_tests
+    tests/unit/stage266_boot_mmu_architecture_page_walks_and_tlb_tests.cpp
+)
+target_include_directories(stage266_boot_mmu_architecture_page_walks_and_tlb_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage266_boot_mmu_architecture_page_walks_and_tlb_tests PRIVATE winios_core)
+winios_set_warnings(stage266_boot_mmu_architecture_page_walks_and_tlb_tests)
+add_test(NAME stage266_boot_mmu_architecture_page_walks_and_tlb_tests COMMAND stage266_boot_mmu_architecture_page_walks_and_tlb_tests)
+
+add_executable(stage266_boot_kernel_image_entry_and_early_initialization_tests
+    tests/unit/stage266_boot_kernel_image_entry_and_early_initialization_tests.cpp
+)
+target_include_directories(stage266_boot_kernel_image_entry_and_early_initialization_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage266_boot_kernel_image_entry_and_early_initialization_tests PRIVATE winios_core)
+winios_set_warnings(stage266_boot_kernel_image_entry_and_early_initialization_tests)
+add_test(NAME stage266_boot_kernel_image_entry_and_early_initialization_tests COMMAND stage266_boot_kernel_image_entry_and_early_initialization_tests)
+
+add_executable(stage266_boot_exception_aic2_timer_and_memory_services_tests
+    tests/unit/stage266_boot_exception_aic2_timer_and_memory_services_tests.cpp
+)
+target_include_directories(stage266_boot_exception_aic2_timer_and_memory_services_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage266_boot_exception_aic2_timer_and_memory_services_tests PRIVATE winios_core)
+winios_set_warnings(stage266_boot_exception_aic2_timer_and_memory_services_tests)
+add_test(NAME stage266_boot_exception_aic2_timer_and_memory_services_tests COMMAND stage266_boot_exception_aic2_timer_and_memory_services_tests)
+
+add_executable(stage266_boot_instruction_coverage_and_thread_milestone_tests
+    tests/unit/stage266_boot_instruction_coverage_and_thread_milestone_tests.cpp
+)
+target_include_directories(stage266_boot_instruction_coverage_and_thread_milestone_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage266_boot_instruction_coverage_and_thread_milestone_tests PRIVATE winios_core)
+winios_set_warnings(stage266_boot_instruction_coverage_and_thread_milestone_tests)
+add_test(NAME stage266_boot_instruction_coverage_and_thread_milestone_tests COMMAND stage266_boot_instruction_coverage_and_thread_milestone_tests)
+
+add_executable(stage266_boot_autonomous_audit_smp_and_end_to_end_tests
+    tests/unit/stage266_boot_autonomous_audit_smp_and_end_to_end_tests.cpp
+)
+target_include_directories(stage266_boot_autonomous_audit_smp_and_end_to_end_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage266_boot_autonomous_audit_smp_and_end_to_end_tests PRIVATE winios_core)
+winios_set_warnings(stage266_boot_autonomous_audit_smp_and_end_to_end_tests)
+add_test(NAME stage266_boot_autonomous_audit_smp_and_end_to_end_tests COMMAND stage266_boot_autonomous_audit_smp_and_end_to_end_tests)
+
+add_executable(stage266_boot_independent_auditor_adversarial_and_maturity_tests
+    tests/unit/stage266_boot_independent_auditor_adversarial_and_maturity_tests.cpp
+)
+target_include_directories(stage266_boot_independent_auditor_adversarial_and_maturity_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage266_boot_independent_auditor_adversarial_and_maturity_tests PRIVATE winios_core)
+winios_set_warnings(stage266_boot_independent_auditor_adversarial_and_maturity_tests)
+add_test(NAME stage266_boot_independent_auditor_adversarial_and_maturity_tests COMMAND stage266_boot_independent_auditor_adversarial_and_maturity_tests)
+
+# ==============================================================================
+# Campaign 267 Targets (Stages 267.0 - 267.24)
+# ==============================================================================
+add_executable(stage267_boot_handoff_and_canonical_memory_tests
+    tests/unit/stage267_boot_handoff_and_canonical_memory_tests.cpp
+)
+target_include_directories(stage267_boot_handoff_and_canonical_memory_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage267_boot_handoff_and_canonical_memory_tests PRIVATE winios_core)
+winios_set_warnings(stage267_boot_handoff_and_canonical_memory_tests)
+add_test(NAME stage267_boot_handoff_and_canonical_memory_tests COMMAND stage267_boot_handoff_and_canonical_memory_tests)
+
+add_executable(stage267_mmu_geometry_and_page_walk_tests
+    tests/unit/stage267_mmu_geometry_and_page_walk_tests.cpp
+)
+target_include_directories(stage267_mmu_geometry_and_page_walk_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage267_mmu_geometry_and_page_walk_tests PRIVATE winios_core)
+winios_set_warnings(stage267_mmu_geometry_and_page_walk_tests)
+add_test(NAME stage267_mmu_geometry_and_page_walk_tests COMMAND stage267_mmu_geometry_and_page_walk_tests)
+
+add_executable(stage267_macho_provenance_and_execution_trace_tests
+    tests/unit/stage267_macho_provenance_and_execution_trace_tests.cpp
+)
+target_include_directories(stage267_macho_provenance_and_execution_trace_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage267_macho_provenance_and_execution_trace_tests PRIVATE winios_core)
+winios_set_warnings(stage267_macho_provenance_and_execution_trace_tests)
+add_test(NAME stage267_macho_provenance_and_execution_trace_tests COMMAND stage267_macho_provenance_and_execution_trace_tests)
+
+add_executable(stage267_exception_aic2_wfi_and_reproduction_tests
+    tests/unit/stage267_exception_aic2_wfi_and_reproduction_tests.cpp
+)
+target_include_directories(stage267_exception_aic2_wfi_and_reproduction_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage267_exception_aic2_wfi_and_reproduction_tests PRIVATE winios_core)
+winios_set_warnings(stage267_exception_aic2_wfi_and_reproduction_tests)
+add_test(NAME stage267_exception_aic2_wfi_and_reproduction_tests COMMAND stage267_exception_aic2_wfi_and_reproduction_tests)
+
+add_executable(stage267_auditor_adversarial_and_certification_tests
+    tests/unit/stage267_auditor_adversarial_and_certification_tests.cpp
+)
+target_include_directories(stage267_auditor_adversarial_and_certification_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage267_auditor_adversarial_and_certification_tests PRIVATE winios_core)
+winios_set_warnings(stage267_auditor_adversarial_and_certification_tests)
+add_test(NAME stage267_auditor_adversarial_and_certification_tests COMMAND stage267_auditor_adversarial_and_certification_tests)
+
+# ==============================================================================
+# Campaign 268 Targets (Stages 268.0 - 268.24)
+# ==============================================================================
+add_executable(stage268_ancestry_inventory_and_memory_tests
+    tests/unit/stage268_ancestry_inventory_and_memory_tests.cpp
+)
+target_include_directories(stage268_ancestry_inventory_and_memory_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage268_ancestry_inventory_and_memory_tests PRIVATE winios_core)
+winios_set_warnings(stage268_ancestry_inventory_and_memory_tests)
+add_test(NAME stage268_ancestry_inventory_and_memory_tests COMMAND stage268_ancestry_inventory_and_memory_tests)
+
+add_executable(stage268_mmu_geometry_decoder_and_tlb_tests
+    tests/unit/stage268_mmu_geometry_decoder_and_tlb_tests.cpp
+)
+target_include_directories(stage268_mmu_geometry_decoder_and_tlb_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage268_mmu_geometry_decoder_and_tlb_tests PRIVATE winios_core)
+winios_set_warnings(stage268_mmu_geometry_decoder_and_tlb_tests)
+add_test(NAME stage268_mmu_geometry_decoder_and_tlb_tests COMMAND stage268_mmu_geometry_decoder_and_tlb_tests)
+
+add_executable(stage268_macho_provenance_entry_and_trace_tests
+    tests/unit/stage268_macho_provenance_entry_and_trace_tests.cpp
+)
+target_include_directories(stage268_macho_provenance_entry_and_trace_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage268_macho_provenance_entry_and_trace_tests PRIVATE winios_core)
+winios_set_warnings(stage268_macho_provenance_entry_and_trace_tests)
+add_test(NAME stage268_macho_provenance_entry_and_trace_tests COMMAND stage268_macho_provenance_entry_and_trace_tests)
+
+add_executable(stage268_milestones_wfi_aic2_and_continuation_tests
+    tests/unit/stage268_milestones_wfi_aic2_and_continuation_tests.cpp
+)
+target_include_directories(stage268_milestones_wfi_aic2_and_continuation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage268_milestones_wfi_aic2_and_continuation_tests PRIVATE winios_core)
+winios_set_warnings(stage268_milestones_wfi_aic2_and_continuation_tests)
+add_test(NAME stage268_milestones_wfi_aic2_and_continuation_tests COMMAND stage268_milestones_wfi_aic2_and_continuation_tests)
+
+add_executable(stage268_continuation_scheduler_auditor_and_adversarial_tests
+    tests/unit/stage268_continuation_scheduler_auditor_and_adversarial_tests.cpp
+)
+target_include_directories(stage268_continuation_scheduler_auditor_and_adversarial_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage268_continuation_scheduler_auditor_and_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage268_continuation_scheduler_auditor_and_adversarial_tests)
+add_test(NAME stage268_continuation_scheduler_auditor_and_adversarial_tests COMMAND stage268_continuation_scheduler_auditor_and_adversarial_tests)
+
+# ==============================================================================
+# Campaign 269 Targets (Stages 269.0 - 269.24)
+# ==============================================================================
+add_executable(stage269_ancestry_inventory_wfi_and_trace_tests
+    tests/unit/stage269_ancestry_inventory_wfi_and_trace_tests.cpp
+)
+target_include_directories(stage269_ancestry_inventory_wfi_and_trace_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage269_ancestry_inventory_wfi_and_trace_tests PRIVATE winios_core)
+winios_set_warnings(stage269_ancestry_inventory_wfi_and_trace_tests)
+add_test(NAME stage269_ancestry_inventory_wfi_and_trace_tests COMMAND stage269_ancestry_inventory_wfi_and_trace_tests)
+
+add_executable(stage269_interrupt_vector_and_lifecycle_tests
+    tests/unit/stage269_interrupt_vector_and_lifecycle_tests.cpp
+)
+target_include_directories(stage269_interrupt_vector_and_lifecycle_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage269_interrupt_vector_and_lifecycle_tests PRIVATE winios_core)
+winios_set_warnings(stage269_interrupt_vector_and_lifecycle_tests)
+add_test(NAME stage269_interrupt_vector_and_lifecycle_tests COMMAND stage269_interrupt_vector_and_lifecycle_tests)
+
+add_executable(stage269_xnu_continuation_linkage_and_provenance_tests
+    tests/unit/stage269_xnu_continuation_linkage_and_provenance_tests.cpp
+)
+target_include_directories(stage269_xnu_continuation_linkage_and_provenance_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage269_xnu_continuation_linkage_and_provenance_tests PRIVATE winios_core)
+winios_set_warnings(stage269_xnu_continuation_linkage_and_provenance_tests)
+add_test(NAME stage269_xnu_continuation_linkage_and_provenance_tests COMMAND stage269_xnu_continuation_linkage_and_provenance_tests)
+
+add_executable(stage269_memory_map_wx_mmu_and_abi_tests
+    tests/unit/stage269_memory_map_wx_mmu_and_abi_tests.cpp
+)
+target_include_directories(stage269_memory_map_wx_mmu_and_abi_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage269_memory_map_wx_mmu_and_abi_tests PRIVATE winios_core)
+winios_set_warnings(stage269_memory_map_wx_mmu_and_abi_tests)
+add_test(NAME stage269_memory_map_wx_mmu_and_abi_tests COMMAND stage269_memory_map_wx_mmu_and_abi_tests)
+
+add_executable(stage269_replay_adversarial_auditor_and_maturity_tests
+    tests/unit/stage269_replay_adversarial_auditor_and_maturity_tests.cpp
+)
+target_include_directories(stage269_replay_adversarial_auditor_and_maturity_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage269_replay_adversarial_auditor_and_maturity_tests PRIVATE winios_core)
+winios_set_warnings(stage269_replay_adversarial_auditor_and_maturity_tests)
+add_test(NAME stage269_replay_adversarial_auditor_and_maturity_tests COMMAND stage269_replay_adversarial_auditor_and_maturity_tests)
+
+# ==============================================================================
+# Campaign 270 Targets (Stages 270.0 - 270.24)
+# ==============================================================================
+add_executable(stage270_baseline_inventory_and_sources_tests
+    tests/unit/stage270_baseline_inventory_and_sources_tests.cpp
+)
+target_include_directories(stage270_baseline_inventory_and_sources_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage270_baseline_inventory_and_sources_tests PRIVATE winios_core)
+winios_set_warnings(stage270_baseline_inventory_and_sources_tests)
+add_test(NAME stage270_baseline_inventory_and_sources_tests COMMAND stage270_baseline_inventory_and_sources_tests)
+
+add_executable(stage270_thread_structures_and_profiles_tests
+    tests/unit/stage270_thread_structures_and_profiles_tests.cpp
+)
+target_include_directories(stage270_thread_structures_and_profiles_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage270_thread_structures_and_profiles_tests PRIVATE winios_core)
+winios_set_warnings(stage270_thread_structures_and_profiles_tests)
+add_test(NAME stage270_thread_structures_and_profiles_tests COMMAND stage270_thread_structures_and_profiles_tests)
+
+add_executable(stage270_context_switch_and_continuation_tests
+    tests/unit/stage270_context_switch_and_continuation_tests.cpp
+)
+target_include_directories(stage270_context_switch_and_continuation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage270_context_switch_and_continuation_tests PRIVATE winios_core)
+winios_set_warnings(stage270_context_switch_and_continuation_tests)
+add_test(NAME stage270_context_switch_and_continuation_tests COMMAND stage270_context_switch_and_continuation_tests)
+
+add_executable(stage270_scheduler_timer_mmu_and_arm64e_tests
+    tests/unit/stage270_scheduler_timer_mmu_and_arm64e_tests.cpp
+)
+target_include_directories(stage270_scheduler_timer_mmu_and_arm64e_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage270_scheduler_timer_mmu_and_arm64e_tests PRIVATE winios_core)
+winios_set_warnings(stage270_scheduler_timer_mmu_and_arm64e_tests)
+add_test(NAME stage270_scheduler_timer_mmu_and_arm64e_tests COMMAND stage270_scheduler_timer_mmu_and_arm64e_tests)
+
+add_executable(stage270_provenance_oracle_adversarial_and_maturity_tests
+    tests/unit/stage270_provenance_oracle_adversarial_and_maturity_tests.cpp
+)
+target_include_directories(stage270_provenance_oracle_adversarial_and_maturity_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage270_provenance_oracle_adversarial_and_maturity_tests PRIVATE winios_core)
+winios_set_warnings(stage270_provenance_oracle_adversarial_and_maturity_tests)
+add_test(NAME stage270_provenance_oracle_adversarial_and_maturity_tests COMMAND stage270_provenance_oracle_adversarial_and_maturity_tests)
+
+# ==============================================================================
+# Campaign 271 Targets (Stages 271.0 - 271.24)
+# ==============================================================================
+add_executable(stage271_baseline_inventory_and_sources_tests
+    tests/unit/stage271_baseline_inventory_and_sources_tests.cpp
+)
+target_include_directories(stage271_baseline_inventory_and_sources_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage271_baseline_inventory_and_sources_tests PRIVATE winios_core)
+winios_set_warnings(stage271_baseline_inventory_and_sources_tests)
+add_test(NAME stage271_baseline_inventory_and_sources_tests COMMAND stage271_baseline_inventory_and_sources_tests)
+
+add_executable(stage271_dependencies_and_control_flow_tests
+    tests/unit/stage271_dependencies_and_control_flow_tests.cpp
+)
+target_include_directories(stage271_dependencies_and_control_flow_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage271_dependencies_and_control_flow_tests PRIVATE winios_core)
+winios_set_warnings(stage271_dependencies_and_control_flow_tests)
+add_test(NAME stage271_dependencies_and_control_flow_tests COMMAND stage271_dependencies_and_control_flow_tests)
+
+add_executable(stage271_prerequisites_and_instruction_tests
+    tests/unit/stage271_prerequisites_and_instruction_tests.cpp
+)
+target_include_directories(stage271_prerequisites_and_instruction_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage271_prerequisites_and_instruction_tests PRIVATE winios_core)
+winios_set_warnings(stage271_prerequisites_and_instruction_tests)
+add_test(NAME stage271_prerequisites_and_instruction_tests COMMAND stage271_prerequisites_and_instruction_tests)
+
+add_executable(stage271_execution_trace_and_continuation_tests
+    tests/unit/stage271_execution_trace_and_continuation_tests.cpp
+)
+target_include_directories(stage271_execution_trace_and_continuation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage271_execution_trace_and_continuation_tests PRIVATE winios_core)
+winios_set_warnings(stage271_execution_trace_and_continuation_tests)
+add_test(NAME stage271_execution_trace_and_continuation_tests COMMAND stage271_execution_trace_and_continuation_tests)
+
+add_executable(stage271_profiles_oracle_adversarial_maturity_tests
+    tests/unit/stage271_profiles_oracle_adversarial_maturity_tests.cpp
+)
+target_include_directories(stage271_profiles_oracle_adversarial_maturity_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage271_profiles_oracle_adversarial_maturity_tests PRIVATE winios_core)
+winios_set_warnings(stage271_profiles_oracle_adversarial_maturity_tests)
+add_test(NAME stage271_profiles_oracle_adversarial_maturity_tests COMMAND stage271_profiles_oracle_adversarial_maturity_tests)
+
+# ==============================================================================
+# Campaign 272 Targets (Stages 272.0 - 272.24)
+# ==============================================================================
+add_executable(stage272_baseline_sources_and_assym_tests
+    tests/unit/stage272_baseline_sources_and_assym_tests.cpp
+)
+target_include_directories(stage272_baseline_sources_and_assym_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage272_baseline_sources_and_assym_tests PRIVATE winios_core)
+winios_set_warnings(stage272_baseline_sources_and_assym_tests)
+add_test(NAME stage272_baseline_sources_and_assym_tests COMMAND stage272_baseline_sources_and_assym_tests)
+
+add_executable(stage272_tpidr_state_contract_and_callers_tests
+    tests/unit/stage272_tpidr_state_contract_and_callers_tests.cpp
+)
+target_include_directories(stage272_tpidr_state_contract_and_callers_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage272_tpidr_state_contract_and_callers_tests PRIVATE winios_core)
+winios_set_warnings(stage272_tpidr_state_contract_and_callers_tests)
+add_test(NAME stage272_tpidr_state_contract_and_callers_tests COMMAND stage272_tpidr_state_contract_and_callers_tests)
+
+add_executable(stage272_instruction_encoding_and_processor_tests
+    tests/unit/stage272_instruction_encoding_and_processor_tests.cpp
+)
+target_include_directories(stage272_instruction_encoding_and_processor_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage272_instruction_encoding_and_processor_tests PRIVATE winios_core)
+winios_set_warnings(stage272_instruction_encoding_and_processor_tests)
+add_test(NAME stage272_instruction_encoding_and_processor_tests COMMAND stage272_instruction_encoding_and_processor_tests)
+
+add_executable(stage272_continuation_execution_and_stacks_tests
+    tests/unit/stage272_continuation_execution_and_stacks_tests.cpp
+)
+target_include_directories(stage272_continuation_execution_and_stacks_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage272_continuation_execution_and_stacks_tests PRIVATE winios_core)
+winios_set_warnings(stage272_continuation_execution_and_stacks_tests)
+add_test(NAME stage272_continuation_execution_and_stacks_tests COMMAND stage272_continuation_execution_and_stacks_tests)
+
+add_executable(stage272_scheduler_mutations_and_maturity_tests
+    tests/unit/stage272_scheduler_mutations_and_maturity_tests.cpp
+)
+target_include_directories(stage272_scheduler_mutations_and_maturity_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage272_scheduler_mutations_and_maturity_tests PRIVATE winios_core)
+winios_set_warnings(stage272_scheduler_mutations_and_maturity_tests)
+add_test(NAME stage272_scheduler_mutations_and_maturity_tests COMMAND stage272_scheduler_mutations_and_maturity_tests)
+
+# ==============================================================================
+# Campaign 273 Targets (Stages 273.0 - 273.24)
+# ==============================================================================
+add_executable(stage273_baseline_sources_and_assym_tests
+    tests/unit/stage273_baseline_sources_and_assym_tests.cpp
+)
+target_include_directories(stage273_baseline_sources_and_assym_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage273_baseline_sources_and_assym_tests PRIVATE winios_core)
+winios_set_warnings(stage273_baseline_sources_and_assym_tests)
+add_test(NAME stage273_baseline_sources_and_assym_tests COMMAND stage273_baseline_sources_and_assym_tests)
+
+add_executable(stage273_tpidr_lifecycle_contract_and_callers_tests
+    tests/unit/stage273_tpidr_lifecycle_contract_and_callers_tests.cpp
+)
+target_include_directories(stage273_tpidr_lifecycle_contract_and_callers_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage273_tpidr_lifecycle_contract_and_callers_tests PRIVATE winios_core)
+winios_set_warnings(stage273_tpidr_lifecycle_contract_and_callers_tests)
+add_test(NAME stage273_tpidr_lifecycle_contract_and_callers_tests COMMAND stage273_tpidr_lifecycle_contract_and_callers_tests)
+
+add_executable(stage273_assembly_disassembly_and_architecture_tests
+    tests/unit/stage273_assembly_disassembly_and_architecture_tests.cpp
+)
+target_include_directories(stage273_assembly_disassembly_and_architecture_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage273_assembly_disassembly_and_architecture_tests PRIVATE winios_core)
+winios_set_warnings(stage273_assembly_disassembly_and_architecture_tests)
+add_test(NAME stage273_assembly_disassembly_and_architecture_tests COMMAND stage273_assembly_disassembly_and_architecture_tests)
+
+add_executable(stage273_execution_trace_continuation_and_stacks_tests
+    tests/unit/stage273_execution_trace_continuation_and_stacks_tests.cpp
+)
+target_include_directories(stage273_execution_trace_continuation_and_stacks_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage273_execution_trace_continuation_and_stacks_tests PRIVATE winios_core)
+winios_set_warnings(stage273_execution_trace_continuation_and_stacks_tests)
+add_test(NAME stage273_execution_trace_continuation_and_stacks_tests COMMAND stage273_execution_trace_continuation_and_stacks_tests)
+
+add_executable(stage273_adversarial_provenance_and_maturity_tests
+    tests/unit/stage273_adversarial_provenance_and_maturity_tests.cpp
+)
+target_include_directories(stage273_adversarial_provenance_and_maturity_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage273_adversarial_provenance_and_maturity_tests PRIVATE winios_core)
+winios_set_warnings(stage273_adversarial_provenance_and_maturity_tests)
+add_test(NAME stage273_adversarial_provenance_and_maturity_tests COMMAND stage273_adversarial_provenance_and_maturity_tests)
+
+add_executable(stage274_baseline_toolchain_and_dialect_tests
+    tests/unit/stage274_baseline_toolchain_and_dialect_tests.cpp
+)
+target_include_directories(stage274_baseline_toolchain_and_dialect_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage274_baseline_toolchain_and_dialect_tests PRIVATE winios_core)
+winios_set_warnings(stage274_baseline_toolchain_and_dialect_tests)
+add_test(NAME stage274_baseline_toolchain_and_dialect_tests COMMAND stage274_baseline_toolchain_and_dialect_tests)
+
+add_executable(stage274_preprocessing_assym_and_compilation_tests
+    tests/unit/stage274_preprocessing_assym_and_compilation_tests.cpp
+)
+target_include_directories(stage274_preprocessing_assym_and_compilation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage274_preprocessing_assym_and_compilation_tests PRIVATE winios_core)
+winios_set_warnings(stage274_preprocessing_assym_and_compilation_tests)
+add_test(NAME stage274_preprocessing_assym_and_compilation_tests COMMAND stage274_preprocessing_assym_and_compilation_tests)
+
+add_executable(stage274_object_disassembly_and_loading_tests
+    tests/unit/stage274_object_disassembly_and_loading_tests.cpp
+)
+target_include_directories(stage274_object_disassembly_and_loading_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage274_object_disassembly_and_loading_tests PRIVATE winios_core)
+winios_set_warnings(stage274_object_disassembly_and_loading_tests)
+add_test(NAME stage274_object_disassembly_and_loading_tests COMMAND stage274_object_disassembly_and_loading_tests)
+
+add_executable(stage274_execution_trace_and_continuation_tests
+    tests/unit/stage274_execution_trace_and_continuation_tests.cpp
+)
+target_include_directories(stage274_execution_trace_and_continuation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage274_execution_trace_and_continuation_tests PRIVATE winios_core)
+winios_set_warnings(stage274_execution_trace_and_continuation_tests)
+add_test(NAME stage274_execution_trace_and_continuation_tests COMMAND stage274_execution_trace_and_continuation_tests)
+
+add_executable(stage274_adversarial_audit_and_maturity_tests
+    tests/unit/stage274_adversarial_audit_and_maturity_tests.cpp
+)
+target_include_directories(stage274_adversarial_audit_and_maturity_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage274_adversarial_audit_and_maturity_tests PRIVATE winios_core)
+winios_set_warnings(stage274_adversarial_audit_and_maturity_tests)
+add_test(NAME stage274_adversarial_audit_and_maturity_tests COMMAND stage274_adversarial_audit_and_maturity_tests)
+
+add_executable(stage275_baseline_audit_and_source_identity_tests
+    tests/unit/stage275_baseline_audit_and_source_identity_tests.cpp
+)
+target_include_directories(stage275_baseline_audit_and_source_identity_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage275_baseline_audit_and_source_identity_tests PRIVATE winios_core)
+winios_set_warnings(stage275_baseline_audit_and_source_identity_tests)
+add_test(NAME stage275_baseline_audit_and_source_identity_tests COMMAND stage275_baseline_audit_and_source_identity_tests)
+
+add_executable(stage275_preprocessing_assym_and_compilation_tests
+    tests/unit/stage275_preprocessing_assym_and_compilation_tests.cpp
+)
+target_include_directories(stage275_preprocessing_assym_and_compilation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage275_preprocessing_assym_and_compilation_tests PRIVATE winios_core)
+winios_set_warnings(stage275_preprocessing_assym_and_compilation_tests)
+add_test(NAME stage275_preprocessing_assym_and_compilation_tests COMMAND stage275_preprocessing_assym_and_compilation_tests)
+
+add_executable(stage275_object_disassembly_and_loading_tests
+    tests/unit/stage275_object_disassembly_and_loading_tests.cpp
+)
+target_include_directories(stage275_object_disassembly_and_loading_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage275_object_disassembly_and_loading_tests PRIVATE winios_core)
+winios_set_warnings(stage275_object_disassembly_and_loading_tests)
+add_test(NAME stage275_object_disassembly_and_loading_tests COMMAND stage275_object_disassembly_and_loading_tests)
+
+add_executable(stage275_execution_trace_and_continuation_tests
+    tests/unit/stage275_execution_trace_and_continuation_tests.cpp
+)
+target_include_directories(stage275_execution_trace_and_continuation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage275_execution_trace_and_continuation_tests PRIVATE winios_core)
+winios_set_warnings(stage275_execution_trace_and_continuation_tests)
+add_test(NAME stage275_execution_trace_and_continuation_tests COMMAND stage275_execution_trace_and_continuation_tests)
+
+add_executable(stage275_adversarial_audit_and_maturity_tests
+    tests/unit/stage275_adversarial_audit_and_maturity_tests.cpp
+)
+target_include_directories(stage275_adversarial_audit_and_maturity_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage275_adversarial_audit_and_maturity_tests PRIVATE winios_core)
+winios_set_warnings(stage275_adversarial_audit_and_maturity_tests)
+add_test(NAME stage275_adversarial_audit_and_maturity_tests COMMAND stage275_adversarial_audit_and_maturity_tests)
+
+add_executable(stage276_baseline_and_source_inventory_tests
+    tests/unit/stage276_baseline_and_source_inventory_tests.cpp
+)
+target_include_directories(stage276_baseline_and_source_inventory_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage276_baseline_and_source_inventory_tests PRIVATE winios_core)
+winios_set_warnings(stage276_baseline_and_source_inventory_tests)
+add_test(NAME stage276_baseline_and_source_inventory_tests COMMAND stage276_baseline_and_source_inventory_tests)
+
+add_executable(stage276_toolchain_and_abi_verification_tests
+    tests/unit/stage276_toolchain_and_abi_verification_tests.cpp
+)
+target_include_directories(stage276_toolchain_and_abi_verification_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage276_toolchain_and_abi_verification_tests PRIVATE winios_core)
+winios_set_warnings(stage276_toolchain_and_abi_verification_tests)
+add_test(NAME stage276_toolchain_and_abi_verification_tests COMMAND stage276_toolchain_and_abi_verification_tests)
+
+add_executable(stage276_transformed_build_and_object_tests
+    tests/unit/stage276_transformed_build_and_object_tests.cpp
+)
+target_include_directories(stage276_transformed_build_and_object_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage276_transformed_build_and_object_tests PRIVATE winios_core)
+winios_set_warnings(stage276_transformed_build_and_object_tests)
+add_test(NAME stage276_transformed_build_and_object_tests COMMAND stage276_transformed_build_and_object_tests)
+
+add_executable(stage276_linking_and_execution_trace_tests
+    tests/unit/stage276_linking_and_execution_trace_tests.cpp
+)
+target_include_directories(stage276_linking_and_execution_trace_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage276_linking_and_execution_trace_tests PRIVATE winios_core)
+winios_set_warnings(stage276_linking_and_execution_trace_tests)
+add_test(NAME stage276_linking_and_execution_trace_tests COMMAND stage276_linking_and_execution_trace_tests)
+
+add_executable(stage276_adversarial_and_maturity_tests
+    tests/unit/stage276_adversarial_and_maturity_tests.cpp
+)
+target_include_directories(stage276_adversarial_and_maturity_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage276_adversarial_and_maturity_tests PRIVATE winios_core)
+winios_set_warnings(stage276_adversarial_and_maturity_tests)
+add_test(NAME stage276_adversarial_and_maturity_tests COMMAND stage276_adversarial_and_maturity_tests)
+
+add_executable(stage277_baseline_and_hash_investigation_tests
+    tests/unit/stage277_baseline_and_hash_investigation_tests.cpp
+)
+target_include_directories(stage277_baseline_and_hash_investigation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage277_baseline_and_hash_investigation_tests PRIVATE winios_core)
+winios_set_warnings(stage277_baseline_and_hash_investigation_tests)
+add_test(NAME stage277_baseline_and_hash_investigation_tests COMMAND stage277_baseline_and_hash_investigation_tests)
+
+add_executable(stage277_artifact_separation_and_toolchain_tests
+    tests/unit/stage277_artifact_separation_and_toolchain_tests.cpp
+)
+target_include_directories(stage277_artifact_separation_and_toolchain_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage277_artifact_separation_and_toolchain_tests PRIVATE winios_core)
+winios_set_warnings(stage277_artifact_separation_and_toolchain_tests)
+add_test(NAME stage277_artifact_separation_and_toolchain_tests COMMAND stage277_artifact_separation_and_toolchain_tests)
+
+add_executable(stage277_compilation_and_object_inspection_tests
+    tests/unit/stage277_compilation_and_object_inspection_tests.cpp
+)
+target_include_directories(stage277_compilation_and_object_inspection_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage277_compilation_and_object_inspection_tests PRIVATE winios_core)
+winios_set_warnings(stage277_compilation_and_object_inspection_tests)
+add_test(NAME stage277_compilation_and_object_inspection_tests COMMAND stage277_compilation_and_object_inspection_tests)
+
+add_executable(stage277_guest_execution_and_continuation_tests
+    tests/unit/stage277_guest_execution_and_continuation_tests.cpp
+)
+target_include_directories(stage277_guest_execution_and_continuation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage277_guest_execution_and_continuation_tests PRIVATE winios_core)
+winios_set_warnings(stage277_guest_execution_and_continuation_tests)
+add_test(NAME stage277_guest_execution_and_continuation_tests COMMAND stage277_guest_execution_and_continuation_tests)
+
+add_executable(stage277_historical_boot_and_adversarial_tests
+    tests/unit/stage277_historical_boot_and_adversarial_tests.cpp
+)
+target_include_directories(stage277_historical_boot_and_adversarial_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage277_historical_boot_and_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage277_historical_boot_and_adversarial_tests)
+add_test(NAME stage277_historical_boot_and_adversarial_tests COMMAND stage277_historical_boot_and_adversarial_tests)
+
+add_executable(stage278_baseline_and_protected_hash_tests
+    tests/unit/stage278_baseline_and_protected_hash_tests.cpp
+)
+target_include_directories(stage278_baseline_and_protected_hash_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage278_baseline_and_protected_hash_tests PRIVATE winios_core)
+winios_set_warnings(stage278_baseline_and_protected_hash_tests)
+add_test(NAME stage278_baseline_and_protected_hash_tests COMMAND stage278_baseline_and_protected_hash_tests)
+
+add_executable(stage278_artifact_identity_and_taxonomy_tests
+    tests/unit/stage278_artifact_identity_and_taxonomy_tests.cpp
+)
+target_include_directories(stage278_artifact_identity_and_taxonomy_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage278_artifact_identity_and_taxonomy_tests PRIVATE winios_core)
+winios_set_warnings(stage278_artifact_identity_and_taxonomy_tests)
+add_test(NAME stage278_artifact_identity_and_taxonomy_tests COMMAND stage278_artifact_identity_and_taxonomy_tests)
+
+add_executable(stage278_toolchain_and_abi_reconciliation_tests
+    tests/unit/stage278_toolchain_and_abi_reconciliation_tests.cpp
+)
+target_include_directories(stage278_toolchain_and_abi_reconciliation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage278_toolchain_and_abi_reconciliation_tests PRIVATE winios_core)
+winios_set_warnings(stage278_toolchain_and_abi_reconciliation_tests)
+add_test(NAME stage278_toolchain_and_abi_reconciliation_tests COMMAND stage278_toolchain_and_abi_reconciliation_tests)
+
+add_executable(stage278_adaptation_and_continuation_tests
+    tests/unit/stage278_adaptation_and_continuation_tests.cpp
+)
+target_include_directories(stage278_adaptation_and_continuation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage278_adaptation_and_continuation_tests PRIVATE winios_core)
+winios_set_warnings(stage278_adaptation_and_continuation_tests)
+add_test(NAME stage278_adaptation_and_continuation_tests COMMAND stage278_adaptation_and_continuation_tests)
+
+add_executable(stage278_adversarial_and_integrity_tests
+    tests/unit/stage278_adversarial_and_integrity_tests.cpp
+)
+target_include_directories(stage278_adversarial_and_integrity_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage278_adversarial_and_integrity_tests PRIVATE winios_core)
+winios_set_warnings(stage278_adversarial_and_integrity_tests)
+add_test(NAME stage278_adversarial_and_integrity_tests COMMAND stage278_adversarial_and_integrity_tests)
+
+add_executable(stage279_baseline_and_artifact_audit_tests
+    tests/unit/stage279_baseline_and_artifact_audit_tests.cpp
+)
+target_include_directories(stage279_baseline_and_artifact_audit_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage279_baseline_and_artifact_audit_tests PRIVATE winios_core)
+winios_set_warnings(stage279_baseline_and_artifact_audit_tests)
+add_test(NAME stage279_baseline_and_artifact_audit_tests COMMAND stage279_baseline_and_artifact_audit_tests)
+
+add_executable(stage279_toolchain_and_darwin_feasibility_tests
+    tests/unit/stage279_toolchain_and_darwin_feasibility_tests.cpp
+)
+target_include_directories(stage279_toolchain_and_darwin_feasibility_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage279_toolchain_and_darwin_feasibility_tests PRIVATE winios_core)
+winios_set_warnings(stage279_toolchain_and_darwin_feasibility_tests)
+add_test(NAME stage279_toolchain_and_darwin_feasibility_tests COMMAND stage279_toolchain_and_darwin_feasibility_tests)
+
+add_executable(stage279_macho_object_and_relocation_tests
+    tests/unit/stage279_macho_object_and_relocation_tests.cpp
+)
+target_include_directories(stage279_macho_object_and_relocation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage279_macho_object_and_relocation_tests PRIVATE winios_core)
+winios_set_warnings(stage279_macho_object_and_relocation_tests)
+add_test(NAME stage279_macho_object_and_relocation_tests COMMAND stage279_macho_object_and_relocation_tests)
+
+add_executable(stage279_adaptation_and_continuation_tests
+    tests/unit/stage279_adaptation_and_continuation_tests.cpp
+)
+target_include_directories(stage279_adaptation_and_continuation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage279_adaptation_and_continuation_tests PRIVATE winios_core)
+winios_set_warnings(stage279_adaptation_and_continuation_tests)
+add_test(NAME stage279_adaptation_and_continuation_tests COMMAND stage279_adaptation_and_continuation_tests)
+
+add_executable(stage279_adversarial_and_integrity_tests
+    tests/unit/stage279_adversarial_and_integrity_tests.cpp
+)
+target_include_directories(stage279_adversarial_and_integrity_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage279_adversarial_and_integrity_tests PRIVATE winios_core)
+winios_set_warnings(stage279_adversarial_and_integrity_tests)
+add_test(NAME stage279_adversarial_and_integrity_tests COMMAND stage279_adversarial_and_integrity_tests)
+
+# Campaign 280 Verification Suites
+add_executable(stage280_baseline_and_source_audit_tests
+    tests/unit/stage280_baseline_and_source_audit_tests.cpp
+)
+target_include_directories(stage280_baseline_and_source_audit_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage280_baseline_and_source_audit_tests PRIVATE winios_core)
+winios_set_warnings(stage280_baseline_and_source_audit_tests)
+add_test(NAME stage280_baseline_and_source_audit_tests COMMAND stage280_baseline_and_source_audit_tests)
+
+add_executable(stage280_toolchain_genassym_and_abi_tests
+    tests/unit/stage280_toolchain_genassym_and_abi_tests.cpp
+)
+target_include_directories(stage280_toolchain_genassym_and_abi_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage280_toolchain_genassym_and_abi_tests PRIVATE winios_core)
+winios_set_warnings(stage280_toolchain_genassym_and_abi_tests)
+add_test(NAME stage280_toolchain_genassym_and_abi_tests COMMAND stage280_toolchain_genassym_and_abi_tests)
+
+add_executable(stage280_upstream_cswitch_macho_and_reloc_tests
+    tests/unit/stage280_upstream_cswitch_macho_and_reloc_tests.cpp
+)
+target_include_directories(stage280_upstream_cswitch_macho_and_reloc_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage280_upstream_cswitch_macho_and_reloc_tests PRIVATE winios_core)
+winios_set_warnings(stage280_upstream_cswitch_macho_and_reloc_tests)
+add_test(NAME stage280_upstream_cswitch_macho_and_reloc_tests COMMAND stage280_upstream_cswitch_macho_and_reloc_tests)
+
+add_executable(stage280_reconciliation_loader_and_exec_tests
+    tests/unit/stage280_reconciliation_loader_and_exec_tests.cpp
+)
+target_include_directories(stage280_reconciliation_loader_and_exec_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage280_reconciliation_loader_and_exec_tests PRIVATE winios_core)
+winios_set_warnings(stage280_reconciliation_loader_and_exec_tests)
+add_test(NAME stage280_reconciliation_loader_and_exec_tests COMMAND stage280_reconciliation_loader_and_exec_tests)
+
+add_executable(stage280_adversarial_provenance_tests
+    tests/unit/stage280_adversarial_provenance_tests.cpp
+)
+target_include_directories(stage280_adversarial_provenance_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage280_adversarial_provenance_tests PRIVATE winios_core)
+winios_set_warnings(stage280_adversarial_provenance_tests)
+add_test(NAME stage280_adversarial_provenance_tests COMMAND stage280_adversarial_provenance_tests)
+
+# Campaign 281 Verification Suites
+add_executable(stage281_timer_and_ssbs_tests
+    tests/unit/stage281_timer_and_ssbs_tests.cpp
+)
+target_include_directories(stage281_timer_and_ssbs_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage281_timer_and_ssbs_tests PRIVATE winios_core)
+winios_set_warnings(stage281_timer_and_ssbs_tests)
+add_test(NAME stage281_timer_and_ssbs_tests COMMAND stage281_timer_and_ssbs_tests)
+
+add_executable(stage281_macho_object_reloc_and_linker_tests
+    tests/unit/stage281_macho_object_reloc_and_linker_tests.cpp
+)
+target_include_directories(stage281_macho_object_reloc_and_linker_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage281_macho_object_reloc_and_linker_tests PRIVATE winios_core)
+winios_set_warnings(stage281_macho_object_reloc_and_linker_tests)
+add_test(NAME stage281_macho_object_reloc_and_linker_tests COMMAND stage281_macho_object_reloc_and_linker_tests)
+
+add_executable(stage281_xnu_cswitch_execution_tests
+    tests/unit/stage281_xnu_cswitch_execution_tests.cpp
+)
+target_include_directories(stage281_xnu_cswitch_execution_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage281_xnu_cswitch_execution_tests PRIVATE winios_core)
+winios_set_warnings(stage281_xnu_cswitch_execution_tests)
+add_test(NAME stage281_xnu_cswitch_execution_tests COMMAND stage281_xnu_cswitch_execution_tests)
+
+add_executable(stage281_adversarial_verification_tests
+    tests/unit/stage281_adversarial_verification_tests.cpp
+)
+target_include_directories(stage281_adversarial_verification_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage281_adversarial_verification_tests PRIVATE winios_core)
+winios_set_warnings(stage281_adversarial_verification_tests)
+add_test(NAME stage281_adversarial_verification_tests COMMAND stage281_adversarial_verification_tests)
+
+# Campaign 282 Verification Suites
+add_executable(stage282_baseline_ssbs_and_pac_core_tests
+    tests/unit/stage282_baseline_ssbs_and_pac_core_tests.cpp
+)
+target_include_directories(stage282_baseline_ssbs_and_pac_core_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage282_baseline_ssbs_and_pac_core_tests PRIVATE winios_core)
+winios_set_warnings(stage282_baseline_ssbs_and_pac_core_tests)
+add_test(NAME stage282_baseline_ssbs_and_pac_core_tests COMMAND stage282_baseline_ssbs_and_pac_core_tests)
+
+add_executable(stage282_xnu_deps_and_multi_object_linker_tests
+    tests/unit/stage282_xnu_deps_and_multi_object_linker_tests.cpp
+)
+target_include_directories(stage282_xnu_deps_and_multi_object_linker_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage282_xnu_deps_and_multi_object_linker_tests PRIVATE winios_core)
+winios_set_warnings(stage282_xnu_deps_and_multi_object_linker_tests)
+add_test(NAME stage282_xnu_deps_and_multi_object_linker_tests COMMAND stage282_xnu_deps_and_multi_object_linker_tests)
+
+add_executable(stage282_upstream_pac_execution_tests
+    tests/unit/stage282_upstream_pac_execution_tests.cpp
+)
+target_include_directories(stage282_upstream_pac_execution_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage282_upstream_pac_execution_tests PRIVATE winios_core)
+winios_set_warnings(stage282_upstream_pac_execution_tests)
+add_test(NAME stage282_upstream_pac_execution_tests COMMAND stage282_upstream_pac_execution_tests)
+
+add_executable(stage282_adversarial_verification_tests
+    tests/unit/stage282_adversarial_verification_tests.cpp
+)
+target_include_directories(stage282_adversarial_verification_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage282_adversarial_verification_tests PRIVATE winios_core)
+winios_set_warnings(stage282_adversarial_verification_tests)
+add_test(NAME stage282_adversarial_verification_tests COMMAND stage282_adversarial_verification_tests)
+
+add_executable(stage283_macho_reloc_and_closure_tests
+    tests/unit/stage283_macho_reloc_and_closure_tests.cpp
+)
+target_include_directories(stage283_macho_reloc_and_closure_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage283_macho_reloc_and_closure_tests PRIVATE winios_core)
+winios_set_warnings(stage283_macho_reloc_and_closure_tests)
+add_test(NAME stage283_macho_reloc_and_closure_tests COMMAND stage283_macho_reloc_and_closure_tests)
+
+add_executable(stage284_xnu_typed_allocator_and_ro_tests
+    tests/unit/stage284_xnu_typed_allocator_and_ro_tests.cpp
+)
+target_include_directories(stage284_xnu_typed_allocator_and_ro_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage284_xnu_typed_allocator_and_ro_tests PRIVATE winios_core)
+winios_set_warnings(stage284_xnu_typed_allocator_and_ro_tests)
+add_test(NAME stage284_xnu_typed_allocator_and_ro_tests COMMAND stage284_xnu_typed_allocator_and_ro_tests)
+
+add_executable(stage284_thread_task_closure_tests
+    tests/unit/stage284_thread_task_closure_tests.cpp
+)
+target_include_directories(stage284_thread_task_closure_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage284_thread_task_closure_tests PRIVATE winios_core)
+winios_set_warnings(stage284_thread_task_closure_tests)
+add_test(NAME stage284_thread_task_closure_tests COMMAND stage284_thread_task_closure_tests)
+
+add_executable(stage284_genuine_continuation_and_scheduler_tests
+    tests/unit/stage284_genuine_continuation_and_scheduler_tests.cpp
+)
+target_include_directories(stage284_genuine_continuation_and_scheduler_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage284_genuine_continuation_and_scheduler_tests PRIVATE winios_core)
+winios_set_warnings(stage284_genuine_continuation_and_scheduler_tests)
+add_test(NAME stage284_genuine_continuation_and_scheduler_tests COMMAND stage284_genuine_continuation_and_scheduler_tests)
+
+add_executable(stage284_arm64e_pac_exception_conformance_tests
+    tests/unit/stage284_arm64e_pac_exception_conformance_tests.cpp
+)
+target_include_directories(stage284_arm64e_pac_exception_conformance_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage284_arm64e_pac_exception_conformance_tests PRIVATE winios_core)
+winios_set_warnings(stage284_arm64e_pac_exception_conformance_tests)
+add_test(NAME stage284_arm64e_pac_exception_conformance_tests COMMAND stage284_arm64e_pac_exception_conformance_tests)
+
+add_executable(stage284_macho_linker_audit_tests
+    tests/unit/stage284_macho_linker_audit_tests.cpp
+)
+target_include_directories(stage284_macho_linker_audit_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage284_macho_linker_audit_tests PRIVATE winios_core)
+winios_set_warnings(stage284_macho_linker_audit_tests)
+add_test(NAME stage284_macho_linker_audit_tests COMMAND stage284_macho_linker_audit_tests)
+
+add_executable(stage285_genuine_thread_lifecycle_tests
+    tests/unit/stage285_genuine_thread_lifecycle_tests.cpp
+)
+target_include_directories(stage285_genuine_thread_lifecycle_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage285_genuine_thread_lifecycle_tests PRIVATE winios_core)
+winios_set_warnings(stage285_genuine_thread_lifecycle_tests)
+add_test(NAME stage285_genuine_thread_lifecycle_tests COMMAND stage285_genuine_thread_lifecycle_tests)
+
+add_executable(stage285_genuine_scheduler_lock_sync_tests
+    tests/unit/stage285_genuine_scheduler_lock_sync_tests.cpp
+)
+target_include_directories(stage285_genuine_scheduler_lock_sync_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage285_genuine_scheduler_lock_sync_tests PRIVATE winios_core)
+winios_set_warnings(stage285_genuine_scheduler_lock_sync_tests)
+add_test(NAME stage285_genuine_scheduler_lock_sync_tests COMMAND stage285_genuine_scheduler_lock_sync_tests)
+
+add_executable(stage285_smp_arm64e_scheduler_conformance_tests
+    tests/unit/stage285_smp_arm64e_scheduler_conformance_tests.cpp
+)
+target_include_directories(stage285_smp_arm64e_scheduler_conformance_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage285_smp_arm64e_scheduler_conformance_tests PRIVATE winios_core)
+winios_set_warnings(stage285_smp_arm64e_scheduler_conformance_tests)
+add_test(NAME stage285_smp_arm64e_scheduler_conformance_tests COMMAND stage285_smp_arm64e_scheduler_conformance_tests)
+
+add_executable(stage285_macho_linker_security_audit_tests
+    tests/unit/stage285_macho_linker_security_audit_tests.cpp
+)
+target_include_directories(stage285_macho_linker_security_audit_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage285_macho_linker_security_audit_tests PRIVATE winios_core)
+winios_set_warnings(stage285_macho_linker_security_audit_tests)
+add_test(NAME stage285_macho_linker_security_audit_tests COMMAND stage285_macho_linker_security_audit_tests)
+
+add_executable(stage286_genuine_waitq_runq_lifecycle_tests
+    tests/unit/stage286_genuine_waitq_runq_lifecycle_tests.cpp
+)
+target_include_directories(stage286_genuine_waitq_runq_lifecycle_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage286_genuine_waitq_runq_lifecycle_tests PRIVATE winios_core)
+winios_set_warnings(stage286_genuine_waitq_runq_lifecycle_tests)
+add_test(NAME stage286_genuine_waitq_runq_lifecycle_tests COMMAND stage286_genuine_waitq_runq_lifecycle_tests)
+
+add_executable(stage286_smp_waitq_runq_adversarial_tests
+    tests/unit/stage286_smp_waitq_runq_adversarial_tests.cpp
+)
+target_include_directories(stage286_smp_waitq_runq_adversarial_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage286_smp_waitq_runq_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage286_smp_waitq_runq_adversarial_tests)
+add_test(NAME stage286_smp_waitq_runq_adversarial_tests COMMAND stage286_smp_waitq_runq_adversarial_tests)
+
+add_executable(stage287_genuine_termination_and_teardown_tests
+    tests/unit/stage287_genuine_termination_and_teardown_tests.cpp
+)
+target_include_directories(stage287_genuine_termination_and_teardown_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage287_genuine_termination_and_teardown_tests PRIVATE winios_core)
+winios_set_warnings(stage287_genuine_termination_and_teardown_tests)
+add_test(NAME stage287_genuine_termination_and_teardown_tests COMMAND stage287_genuine_termination_and_teardown_tests)
+
+add_executable(stage287_genuine_ipi_ast_remote_sched_tests
+    tests/unit/stage287_genuine_ipi_ast_remote_sched_tests.cpp
+)
+target_include_directories(stage287_genuine_ipi_ast_remote_sched_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage287_genuine_ipi_ast_remote_sched_tests PRIVATE winios_core)
+winios_set_warnings(stage287_genuine_ipi_ast_remote_sched_tests)
+add_test(NAME stage287_genuine_ipi_ast_remote_sched_tests COMMAND stage287_genuine_ipi_ast_remote_sched_tests)
+
+add_executable(stage287_smp_replay_adversarial_tests
+    tests/unit/stage287_smp_replay_adversarial_tests.cpp
+)
+target_include_directories(stage287_smp_replay_adversarial_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage287_smp_replay_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage287_smp_replay_adversarial_tests)
+add_test(NAME stage287_smp_replay_adversarial_tests COMMAND stage287_smp_replay_adversarial_tests)
+
+add_executable(stage288_proc_sched_timer_clock_tests
+    tests/unit/stage288_proc_sched_timer_clock_tests.cpp
+)
+target_include_directories(stage288_proc_sched_timer_clock_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage288_proc_sched_timer_clock_tests PRIVATE winios_core)
+winios_set_warnings(stage288_proc_sched_timer_clock_tests)
+add_test(NAME stage288_proc_sched_timer_clock_tests COMMAND stage288_proc_sched_timer_clock_tests)
+
+add_executable(stage288_ipc_vm_pmap_bootstrap_tests
+    tests/unit/stage288_ipc_vm_pmap_bootstrap_tests.cpp
+)
+target_include_directories(stage288_ipc_vm_pmap_bootstrap_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage288_ipc_vm_pmap_bootstrap_tests PRIVATE winios_core)
+winios_set_warnings(stage288_ipc_vm_pmap_bootstrap_tests)
+add_test(NAME stage288_ipc_vm_pmap_bootstrap_tests COMMAND stage288_ipc_vm_pmap_bootstrap_tests)
+
+add_executable(stage288_smp_replay_adversarial_tests
+    tests/unit/stage288_smp_replay_adversarial_tests.cpp
+)
+target_include_directories(stage288_smp_replay_adversarial_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage288_smp_replay_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage288_smp_replay_adversarial_tests)
+add_test(NAME stage288_smp_replay_adversarial_tests COMMAND stage288_smp_replay_adversarial_tests)
+
+add_executable(stage289_physmem_page_pmap_tests
+    tests/unit/stage289_physmem_page_pmap_tests.cpp
+)
+target_include_directories(stage289_physmem_page_pmap_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage289_physmem_page_pmap_tests PRIVATE winios_core)
+winios_set_warnings(stage289_physmem_page_pmap_tests)
+add_test(NAME stage289_physmem_page_pmap_tests COMMAND stage289_physmem_page_pmap_tests)
+
+add_executable(stage289_vm_map_submap_bootstrap_tests
+    tests/unit/stage289_vm_map_submap_bootstrap_tests.cpp
+)
+target_include_directories(stage289_vm_map_submap_bootstrap_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage289_vm_map_submap_bootstrap_tests PRIVATE winios_core)
+winios_set_warnings(stage289_vm_map_submap_bootstrap_tests)
+add_test(NAME stage289_vm_map_submap_bootstrap_tests COMMAND stage289_vm_map_submap_bootstrap_tests)
+
+add_executable(stage289_smp_init_adversarial_tests
+    tests/unit/stage289_smp_init_adversarial_tests.cpp
+)
+target_include_directories(stage289_smp_init_adversarial_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage289_smp_init_adversarial_tests PRIVATE winios_core)
+winios_set_warnings(stage289_smp_init_adversarial_tests)
+add_test(NAME stage289_smp_init_adversarial_tests COMMAND stage289_smp_init_adversarial_tests)
+
+add_executable(stage290_physmem_reconcile_tests
+    tests/unit/stage290_physmem_reconcile_tests.cpp
+)
+target_include_directories(stage290_physmem_reconcile_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage290_physmem_reconcile_tests PRIVATE winios_core)
+winios_set_warnings(stage290_physmem_reconcile_tests)
+add_test(NAME stage290_physmem_reconcile_tests COMMAND stage290_physmem_reconcile_tests)
+
+add_executable(stage290_pmap_translation_tlb_tests
+    tests/unit/stage290_pmap_translation_tlb_tests.cpp
+)
+target_include_directories(stage290_pmap_translation_tlb_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage290_pmap_translation_tlb_tests PRIVATE winios_core)
+winios_set_warnings(stage290_pmap_translation_tlb_tests)
+add_test(NAME stage290_pmap_translation_tlb_tests COMMAND stage290_pmap_translation_tlb_tests)
+
+add_executable(stage290_pac_linkerset_bootstrap_tests
+    tests/unit/stage290_pac_linkerset_bootstrap_tests.cpp
+)
+target_include_directories(stage290_pac_linkerset_bootstrap_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage290_pac_linkerset_bootstrap_tests PRIVATE winios_core)
+winios_set_warnings(stage290_pac_linkerset_bootstrap_tests)
+add_test(NAME stage290_pac_linkerset_bootstrap_tests COMMAND stage290_pac_linkerset_bootstrap_tests)
+
+add_executable(stage291_mac_policy_init_tests
+    tests/unit/stage291_mac_policy_init_tests.cpp
+)
+target_include_directories(stage291_mac_policy_init_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage291_mac_policy_init_tests PRIVATE winios_core)
+winios_set_warnings(stage291_mac_policy_init_tests)
+add_test(NAME stage291_mac_policy_init_tests COMMAND stage291_mac_policy_init_tests)
+
+add_executable(stage291_compat_linkerset_pac_tests
+    tests/unit/stage291_compat_linkerset_pac_tests.cpp
+)
+target_include_directories(stage291_compat_linkerset_pac_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage291_compat_linkerset_pac_tests PRIVATE winios_core)
+winios_set_warnings(stage291_compat_linkerset_pac_tests)
+add_test(NAME stage291_compat_linkerset_pac_tests COMMAND stage291_compat_linkerset_pac_tests)
+
+add_executable(stage291_bootstrap_continuation_replay_tests
+    tests/unit/stage291_bootstrap_continuation_replay_tests.cpp
+)
+target_include_directories(stage291_bootstrap_continuation_replay_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage291_bootstrap_continuation_replay_tests PRIVATE winios_core)
+winios_set_warnings(stage291_bootstrap_continuation_replay_tests)
+add_test(NAME stage291_bootstrap_continuation_replay_tests COMMAND stage291_bootstrap_continuation_replay_tests)
+
+add_executable(stage292_ttbr1_translation_tests
+    tests/unit/stage292_ttbr1_translation_tests.cpp
+)
+target_include_directories(stage292_ttbr1_translation_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage292_ttbr1_translation_tests PRIVATE winios_core)
+winios_set_warnings(stage292_ttbr1_translation_tests)
+add_test(NAME stage292_ttbr1_translation_tests COMMAND stage292_ttbr1_translation_tests)
+
+add_executable(stage292_vm_metadata_tests
+    tests/unit/stage292_vm_metadata_tests.cpp
+)
+target_include_directories(stage292_vm_metadata_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage292_vm_metadata_tests PRIVATE winios_core)
+winios_set_warnings(stage292_vm_metadata_tests)
+add_test(NAME stage292_vm_metadata_tests COMMAND stage292_vm_metadata_tests)
+
+add_executable(stage292_ipc_bootstrap_and_integrity_tests
+    tests/unit/stage292_ipc_bootstrap_and_integrity_tests.cpp
+)
+target_include_directories(stage292_ipc_bootstrap_and_integrity_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage292_ipc_bootstrap_and_integrity_tests PRIVATE winios_core)
+winios_set_warnings(stage292_ipc_bootstrap_and_integrity_tests)
+add_test(NAME stage292_ipc_bootstrap_and_integrity_tests COMMAND stage292_ipc_bootstrap_and_integrity_tests)
+
+add_executable(stage293_zone_and_continuous_bootstrap_tests
+    tests/unit/stage293_zone_and_continuous_bootstrap_tests.cpp
+)
+target_include_directories(stage293_zone_and_continuous_bootstrap_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage293_zone_and_continuous_bootstrap_tests PRIVATE winios_core)
+winios_set_warnings(stage293_zone_and_continuous_bootstrap_tests)
+add_test(NAME stage293_zone_and_continuous_bootstrap_tests COMMAND stage293_zone_and_continuous_bootstrap_tests)
+
+add_executable(stage293_zone_semantics_and_ipc_tests
+    tests/unit/stage293_zone_semantics_and_ipc_tests.cpp
+)
+target_include_directories(stage293_zone_semantics_and_ipc_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage293_zone_semantics_and_ipc_tests PRIVATE winios_core)
+winios_set_warnings(stage293_zone_semantics_and_ipc_tests)
+add_test(NAME stage293_zone_semantics_and_ipc_tests COMMAND stage293_zone_semantics_and_ipc_tests)
+
+add_executable(stage294_vm_object_and_continuous_bootstrap_tests
+    tests/unit/stage294_vm_object_and_continuous_bootstrap_tests.cpp
+)
+target_include_directories(stage294_vm_object_and_continuous_bootstrap_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage294_vm_object_and_continuous_bootstrap_tests PRIVATE winios_core)
+winios_set_warnings(stage294_vm_object_and_continuous_bootstrap_tests)
+add_test(NAME stage294_vm_object_and_continuous_bootstrap_tests COMMAND stage294_vm_object_and_continuous_bootstrap_tests)
+
+add_executable(stage294_vm_page_queue_and_smr_tests
+    tests/unit/stage294_vm_page_queue_and_smr_tests.cpp
+)
+target_include_directories(stage294_vm_page_queue_and_smr_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage294_vm_page_queue_and_smr_tests PRIVATE winios_core)
+winios_set_warnings(stage294_vm_page_queue_and_smr_tests)
+add_test(NAME stage294_vm_page_queue_and_smr_tests COMMAND stage294_vm_page_queue_and_smr_tests)
+
+add_executable(stage295_machine_clock_and_continuous_bootstrap_tests
+    tests/unit/stage295_machine_clock_and_continuous_bootstrap_tests.cpp
+)
+target_include_directories(stage295_machine_clock_and_continuous_bootstrap_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage295_machine_clock_and_continuous_bootstrap_tests PRIVATE winios_core)
+winios_set_warnings(stage295_machine_clock_and_continuous_bootstrap_tests)
+add_test(NAME stage295_machine_clock_and_continuous_bootstrap_tests COMMAND stage295_machine_clock_and_continuous_bootstrap_tests)
+
+add_executable(stage295_timer_gic_sysctl_and_smp_tests
+    tests/unit/stage295_timer_gic_sysctl_and_smp_tests.cpp
+)
+target_include_directories(stage295_timer_gic_sysctl_and_smp_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage295_timer_gic_sysctl_and_smp_tests PRIVATE winios_core)
+winios_set_warnings(stage295_timer_gic_sysctl_and_smp_tests)
+add_test(NAME stage295_timer_gic_sysctl_and_smp_tests COMMAND stage295_timer_gic_sysctl_and_smp_tests)
+
+add_executable(stage296_kmem_crypto_and_continuous_bootstrap_tests
+    tests/unit/stage296_kmem_crypto_and_continuous_bootstrap_tests.cpp
+)
+target_include_directories(stage296_kmem_crypto_and_continuous_bootstrap_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage296_kmem_crypto_and_continuous_bootstrap_tests PRIVATE winios_core)
+winios_set_warnings(stage296_kmem_crypto_and_continuous_bootstrap_tests)
+add_test(NAME stage296_kmem_crypto_and_continuous_bootstrap_tests COMMAND stage296_kmem_crypto_and_continuous_bootstrap_tests)
+
+add_executable(stage296_pmap_protection_and_smp_tests
+    tests/unit/stage296_pmap_protection_and_smp_tests.cpp
+)
+target_include_directories(stage296_pmap_protection_and_smp_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage296_pmap_protection_and_smp_tests PRIVATE winios_core)
+winios_set_warnings(stage296_pmap_protection_and_smp_tests)
+add_test(NAME stage296_pmap_protection_and_smp_tests COMMAND stage296_pmap_protection_and_smp_tests)
+
+add_executable(stage297_lockdown_and_continuous_bootstrap_tests
+    tests/unit/stage297_lockdown_and_continuous_bootstrap_tests.cpp
+)
+target_include_directories(stage297_lockdown_and_continuous_bootstrap_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage297_lockdown_and_continuous_bootstrap_tests PRIVATE winios_core)
+winios_set_warnings(stage297_lockdown_and_continuous_bootstrap_tests)
+add_test(NAME stage297_lockdown_and_continuous_bootstrap_tests COMMAND stage297_lockdown_and_continuous_bootstrap_tests)
+
+add_executable(stage297_pac_pmap_and_smp_security_tests
+    tests/unit/stage297_pac_pmap_and_smp_security_tests.cpp
+)
+target_include_directories(stage297_pac_pmap_and_smp_security_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage297_pac_pmap_and_smp_security_tests PRIVATE winios_core)
+winios_set_warnings(stage297_pac_pmap_and_smp_security_tests)
+add_test(NAME stage297_pac_pmap_and_smp_security_tests COMMAND stage297_pac_pmap_and_smp_security_tests)
+
+add_executable(stage298_bsd_init_and_continuous_bootstrap_tests
+    tests/unit/stage298_bsd_init_and_continuous_bootstrap_tests.cpp
+)
+target_include_directories(stage298_bsd_init_and_continuous_bootstrap_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage298_bsd_init_and_continuous_bootstrap_tests PRIVATE winios_core)
+winios_set_warnings(stage298_bsd_init_and_continuous_bootstrap_tests)
+add_test(NAME stage298_bsd_init_and_continuous_bootstrap_tests COMMAND stage298_bsd_init_and_continuous_bootstrap_tests)
+
+add_executable(stage298_proc_vfs_and_security_tests
+    tests/unit/stage298_proc_vfs_and_security_tests.cpp
+)
+target_include_directories(stage298_proc_vfs_and_security_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage298_proc_vfs_and_security_tests PRIVATE winios_core)
+winios_set_warnings(stage298_proc_vfs_and_security_tests)
+add_test(NAME stage298_proc_vfs_and_security_tests COMMAND stage298_proc_vfs_and_security_tests)
+
+add_executable(stage299_kmem_alloc_and_physmem_tests
+    tests/unit/stage299_kmem_alloc_and_physmem_tests.cpp
+)
+target_include_directories(stage299_kmem_alloc_and_physmem_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage299_kmem_alloc_and_physmem_tests PRIVATE winios_core)
+winios_set_warnings(stage299_kmem_alloc_and_physmem_tests)
+add_test(NAME stage299_kmem_alloc_and_physmem_tests COMMAND stage299_kmem_alloc_and_physmem_tests)
+
+add_executable(stage299_bsd_continuation_and_security_tests
+    tests/unit/stage299_bsd_continuation_and_security_tests.cpp
+)
+target_include_directories(stage299_bsd_continuation_and_security_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage299_bsd_continuation_and_security_tests PRIVATE winios_core)
+winios_set_warnings(stage299_bsd_continuation_and_security_tests)
+add_test(NAME stage299_bsd_continuation_and_security_tests COMMAND stage299_bsd_continuation_and_security_tests)
+
+add_executable(stage300_vm_map_and_kmem_range_tests
+    tests/unit/stage300_vm_map_and_kmem_range_tests.cpp
+)
+target_include_directories(stage300_vm_map_and_kmem_range_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage300_vm_map_and_kmem_range_tests PRIVATE winios_core)
+winios_set_warnings(stage300_vm_map_and_kmem_range_tests)
+add_test(NAME stage300_vm_map_and_kmem_range_tests COMMAND stage300_vm_map_and_kmem_range_tests)
+
+add_executable(stage300_continuous_bsd_and_security_tests
+    tests/unit/stage300_continuous_bsd_and_security_tests.cpp
+)
+target_include_directories(stage300_continuous_bsd_and_security_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage300_continuous_bsd_and_security_tests PRIVATE winios_core)
+winios_set_warnings(stage300_continuous_bsd_and_security_tests)
+add_test(NAME stage300_continuous_bsd_and_security_tests COMMAND stage300_continuous_bsd_and_security_tests)
+
+add_executable(stage301_vm_init_and_pageable_map_tests
+    tests/unit/stage301_vm_init_and_pageable_map_tests.cpp
+)
+target_include_directories(stage301_vm_init_and_pageable_map_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage301_vm_init_and_pageable_map_tests PRIVATE winios_core)
+winios_set_warnings(stage301_vm_init_and_pageable_map_tests)
+add_test(NAME stage301_vm_init_and_pageable_map_tests COMMAND stage301_vm_init_and_pageable_map_tests)
+
+add_executable(stage301_continuous_bsd_and_vfs_tests
+    tests/unit/stage301_continuous_bsd_and_vfs_tests.cpp
+)
+target_include_directories(stage301_continuous_bsd_and_vfs_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage301_continuous_bsd_and_vfs_tests PRIVATE winios_core)
+winios_set_warnings(stage301_continuous_bsd_and_vfs_tests)
+add_test(NAME stage301_continuous_bsd_and_vfs_tests COMMAND stage301_continuous_bsd_and_vfs_tests)
+
+add_executable(stage302_kmem_suballoc_and_pageable_map_tests
+    tests/unit/stage302_kmem_suballoc_and_pageable_map_tests.cpp
+)
+target_include_directories(stage302_kmem_suballoc_and_pageable_map_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage302_kmem_suballoc_and_pageable_map_tests PRIVATE winios_core)
+winios_set_warnings(stage302_kmem_suballoc_and_pageable_map_tests)
+add_test(NAME stage302_kmem_suballoc_and_pageable_map_tests COMMAND stage302_kmem_suballoc_and_pageable_map_tests)
+
+add_executable(stage302_continuous_bsd_and_vm_tests
+    tests/unit/stage302_continuous_bsd_and_vm_tests.cpp
+)
+target_include_directories(stage302_continuous_bsd_and_vm_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage302_continuous_bsd_and_vm_tests PRIVATE winios_core)
+winios_set_warnings(stage302_continuous_bsd_and_vm_tests)
+add_test(NAME stage302_continuous_bsd_and_vm_tests COMMAND stage302_continuous_bsd_and_vm_tests)
+
+add_executable(stage303_arm64_abi_and_kmem_suballoc_tests
+    tests/unit/stage303_arm64_abi_and_kmem_suballoc_tests.cpp
+)
+target_include_directories(stage303_arm64_abi_and_kmem_suballoc_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage303_arm64_abi_and_kmem_suballoc_tests PRIVATE winios_core)
+winios_set_warnings(stage303_arm64_abi_and_kmem_suballoc_tests)
+add_test(NAME stage303_arm64_abi_and_kmem_suballoc_tests COMMAND stage303_arm64_abi_and_kmem_suballoc_tests)
+
+add_executable(stage303_continuous_bsd_and_pageable_map_tests
+    tests/unit/stage303_continuous_bsd_and_pageable_map_tests.cpp
+)
+target_include_directories(stage303_continuous_bsd_and_pageable_map_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage303_continuous_bsd_and_pageable_map_tests PRIVATE winios_core)
+winios_set_warnings(stage303_continuous_bsd_and_pageable_map_tests)
+add_test(NAME stage303_continuous_bsd_and_pageable_map_tests COMMAND stage303_continuous_bsd_and_pageable_map_tests)
+
+add_executable(stage304_null_map_forensics_and_abi_tests
+    tests/unit/stage304_null_map_forensics_and_abi_tests.cpp
+)
+target_include_directories(stage304_null_map_forensics_and_abi_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage304_null_map_forensics_and_abi_tests PRIVATE winios_core)
+winios_set_warnings(stage304_null_map_forensics_and_abi_tests)
+add_test(NAME stage304_null_map_forensics_and_abi_tests COMMAND stage304_null_map_forensics_and_abi_tests)
+
+add_executable(stage304_continuous_bsd_and_callsite_tests
+    tests/unit/stage304_continuous_bsd_and_callsite_tests.cpp
+)
+target_include_directories(stage304_continuous_bsd_and_callsite_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage304_continuous_bsd_and_callsite_tests PRIVATE winios_core)
+winios_set_warnings(stage304_continuous_bsd_and_callsite_tests)
+add_test(NAME stage304_continuous_bsd_and_callsite_tests COMMAND stage304_continuous_bsd_and_callsite_tests)
+
+add_executable(stage305_instruction_level_null_map_tests
+    tests/unit/stage305_instruction_level_null_map_tests.cpp
+)
+target_include_directories(stage305_instruction_level_null_map_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage305_instruction_level_null_map_tests PRIVATE winios_core)
+winios_set_warnings(stage305_instruction_level_null_map_tests)
+add_test(NAME stage305_instruction_level_null_map_tests COMMAND stage305_instruction_level_null_map_tests)
+
+add_executable(stage305_continuous_bsd_reachability_tests
+    tests/unit/stage305_continuous_bsd_reachability_tests.cpp
+)
+target_include_directories(stage305_continuous_bsd_reachability_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage305_continuous_bsd_reachability_tests PRIVATE winios_core)
+winios_set_warnings(stage305_continuous_bsd_reachability_tests)
+add_test(NAME stage305_continuous_bsd_reachability_tests COMMAND stage305_continuous_bsd_reachability_tests)
+
+add_executable(stage306_runtime_forensics_and_abi_tests
+    tests/unit/stage306_runtime_forensics_and_abi_tests.cpp
+)
+target_include_directories(stage306_runtime_forensics_and_abi_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage306_runtime_forensics_and_abi_tests PRIVATE winios_core)
+winios_set_warnings(stage306_runtime_forensics_and_abi_tests)
+add_test(NAME stage306_runtime_forensics_and_abi_tests COMMAND stage306_runtime_forensics_and_abi_tests)
+
+add_executable(stage306_continuous_bsd_and_reachability_tests
+    tests/unit/stage306_continuous_bsd_and_reachability_tests.cpp
+)
+target_include_directories(stage306_continuous_bsd_and_reachability_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage306_continuous_bsd_and_reachability_tests PRIVATE winios_core)
+winios_set_warnings(stage306_continuous_bsd_and_reachability_tests)
+add_test(NAME stage306_continuous_bsd_and_reachability_tests COMMAND stage306_continuous_bsd_and_reachability_tests)
+
+add_executable(stage308_vm_dependency_and_suballoc_tests
+    tests/unit/stage308_vm_dependency_and_suballoc_tests.cpp
+)
+target_include_directories(stage308_vm_dependency_and_suballoc_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage308_vm_dependency_and_suballoc_tests PRIVATE winios_core)
+winios_set_warnings(stage308_vm_dependency_and_suballoc_tests)
+add_test(NAME stage308_vm_dependency_and_suballoc_tests COMMAND stage308_vm_dependency_and_suballoc_tests)
+
+add_executable(stage308_continuous_bsd_and_pageable_map_tests
+    tests/unit/stage308_continuous_bsd_and_pageable_map_tests.cpp
+)
+target_include_directories(stage308_continuous_bsd_and_pageable_map_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage308_continuous_bsd_and_pageable_map_tests PRIVATE winios_core)
+winios_set_warnings(stage308_continuous_bsd_and_pageable_map_tests)
+add_test(NAME stage308_continuous_bsd_and_pageable_map_tests COMMAND stage308_continuous_bsd_and_pageable_map_tests)
+
+add_executable(stage309_instruction_level_forensics_tests
+    tests/unit/stage309_instruction_level_forensics_tests.cpp
+)
+target_include_directories(stage309_instruction_level_forensics_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage309_instruction_level_forensics_tests PRIVATE winios_core)
+winios_set_warnings(stage309_instruction_level_forensics_tests)
+add_test(NAME stage309_instruction_level_forensics_tests COMMAND stage309_instruction_level_forensics_tests)
+
+add_executable(stage309_continuous_bsd_and_reachability_tests
+    tests/unit/stage309_continuous_bsd_and_reachability_tests.cpp
+)
+target_include_directories(stage309_continuous_bsd_and_reachability_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage309_continuous_bsd_and_reachability_tests PRIVATE winios_core)
+winios_set_warnings(stage309_continuous_bsd_and_reachability_tests)
+add_test(NAME stage309_continuous_bsd_and_reachability_tests COMMAND stage309_continuous_bsd_and_reachability_tests)
+
+add_executable(stage310_null_map_forensics_and_callsite_tests
+    tests/unit/stage310_null_map_forensics_and_callsite_tests.cpp
+)
+target_include_directories(stage310_null_map_forensics_and_callsite_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage310_null_map_forensics_and_callsite_tests PRIVATE winios_core)
+winios_set_warnings(stage310_null_map_forensics_and_callsite_tests)
+add_test(NAME stage310_null_map_forensics_and_callsite_tests COMMAND stage310_null_map_forensics_and_callsite_tests)
+
+add_executable(stage310_continuous_bsd_and_reachability_tests
+    tests/unit/stage310_continuous_bsd_and_reachability_tests.cpp
+)
+target_include_directories(stage310_continuous_bsd_and_reachability_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage310_continuous_bsd_and_reachability_tests PRIVATE winios_core)
+winios_set_warnings(stage310_continuous_bsd_and_reachability_tests)
+add_test(NAME stage310_continuous_bsd_and_reachability_tests COMMAND stage310_continuous_bsd_and_reachability_tests)
+
+add_executable(stage311_instruction_level_null_map_tests
+    tests/unit/stage311_instruction_level_null_map_tests.cpp
+)
+target_include_directories(stage311_instruction_level_null_map_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage311_instruction_level_null_map_tests PRIVATE winios_core)
+winios_set_warnings(stage311_instruction_level_null_map_tests)
+add_test(NAME stage311_instruction_level_null_map_tests COMMAND stage311_instruction_level_null_map_tests)
+
+add_executable(stage311_continuous_bsd_and_callsite_tests
+    tests/unit/stage311_continuous_bsd_and_callsite_tests.cpp
+)
+target_include_directories(stage311_continuous_bsd_and_callsite_tests PRIVATE . include guest-sdk/include src tests)
+target_link_libraries(stage311_continuous_bsd_and_callsite_tests PRIVATE winios_core)
+winios_set_warnings(stage311_continuous_bsd_and_callsite_tests)
+add_test(NAME stage311_continuous_bsd_and_callsite_tests COMMAND stage311_continuous_bsd_and_callsite_tests)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

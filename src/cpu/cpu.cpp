@@ -2,11 +2,15 @@
 #include "cpu/smp_cluster.h"
 #include "cpu/psci.h"
 #include "cpu/debug_exceptions.h"
+#include "cpu/guest_memory_order.h"
 #include "memory/memory.h"
 #include "replay/replay_input_router.h"
 #include "sndl/sndl_source_hooks.h"
 #include "trace/trace_manager.h"
 #include "trace/trace_event.h"
+#include "device/apple_aic.h"
+#include "device/virtual_device_bus.h"
+#include "device/mmio_diagnostics.h"
 #include <atomic>
 #include <bit>
 #include <cmath>
@@ -137,6 +141,25 @@ constexpr std::uint32_t kStp64Pre  = 0xA9800000u;
 constexpr std::uint32_t kLdp64Pre  = 0xA9C00000u;
 constexpr std::uint32_t kStp64Post = 0xA8800000u;
 constexpr std::uint32_t kLdp64Post = 0xA8C00000u;
+// SIMD/FP Load/Store pair constants:
+constexpr std::uint32_t kStpQOff   = 0xAD000000u;
+constexpr std::uint32_t kLdpQOff   = 0xAD400000u;
+constexpr std::uint32_t kStpQPre   = 0xAD800000u;
+constexpr std::uint32_t kLdpQPre   = 0xADC00000u;
+constexpr std::uint32_t kStpQPost  = 0xAC800000u;
+constexpr std::uint32_t kLdpQPost  = 0xACC00000u;
+constexpr std::uint32_t kStpDOff   = 0x6D000000u;
+constexpr std::uint32_t kLdpDOff   = 0x6D400000u;
+constexpr std::uint32_t kStpDPre   = 0x6D800000u;
+constexpr std::uint32_t kLdpDPre   = 0x6DC00000u;
+constexpr std::uint32_t kStpDPost  = 0x6C800000u;
+constexpr std::uint32_t kLdpDPost  = 0x6CC00000u;
+constexpr std::uint32_t kStpSOff   = 0x2D000000u;
+constexpr std::uint32_t kLdpSOff   = 0x2D400000u;
+constexpr std::uint32_t kStpSPre   = 0x2D800000u;
+constexpr std::uint32_t kLdpSPre   = 0x2DC00000u;
+constexpr std::uint32_t kStpSPost  = 0x2C800000u;
+constexpr std::uint32_t kLdpSPost  = 0x2CC00000u;
 // Phase 30: Scalar byte/halfword loads/stores, LDPSW, and PRFM forms.
 // Scaled unsigned offset:
 constexpr std::uint32_t kStrbOff      = 0x39000000u;
@@ -223,6 +246,10 @@ constexpr std::uint32_t kAddSubImmediateMask = 0x1F800000u;
 constexpr std::uint32_t kAddImmediate = 0x11000000u;
 constexpr std::uint32_t kAddSubRegisterMask = 0x1F200000u;
 constexpr std::uint32_t kAddSubRegister = 0x0B000000u;
+constexpr std::uint32_t kAddSubExtendedRegisterMask = 0x1FE00000u;
+constexpr std::uint32_t kAddSubExtendedRegister = 0x0B200000u;
+constexpr std::uint32_t kAddSubCarryMask = 0x1FE0FC00u;
+constexpr std::uint32_t kAddSubCarry = 0x1A000000u;
 constexpr std::uint32_t kLogicalShiftedRegisterMask = 0x1F000000u;
 constexpr std::uint32_t kLogicalShiftedRegister = 0x0A000000u;
 constexpr std::uint32_t kLogicalImmediateMask = 0x1F800000u;
@@ -245,9 +272,9 @@ constexpr std::uint32_t kExclusiveGroup = 0x08000000u;
 // LSE atomics: size(31:30) 111000 A R 1 Rs opc(15:12) 00 Rn Rt.
 constexpr std::uint32_t kLseAtomicMask = 0x3F200C00u;
 constexpr std::uint32_t kLseAtomicPattern = 0x38200000u;
-// LSE CAS: size(31:30) 001000 A L 1 Rs 0 0 0 0 0 Rn Rt.
-constexpr std::uint32_t kLseCasMask = 0x0F20FC00u;
-constexpr std::uint32_t kLseCasPattern = 0x08207C00u;
+// LSE CAS: size(31:30) 001000 1 A 1 Rs L 11111 Rn Rt.
+constexpr std::uint32_t kLseCasMask = 0x0FA07C00u;
+constexpr std::uint32_t kLseCasPattern = 0x08A07C00u;
 constexpr std::uint8_t kNegative = 0x8u;
 constexpr std::uint8_t kZero = 0x4u;
 constexpr std::uint8_t kCarry = 0x2u;
@@ -320,11 +347,22 @@ std::uint64_t read_zero_register_operand(const CPU& cpu,
                ? 0
                : cpu.read_register(register_index);
 }
+// Base-register operand reader for load/store instructions (31 -> SP).
+// Enforces SP 16-byte alignment per ARM DDI 0487 D1.10.2 (SCTLR_EL1.SA / SA0).
 std::uint64_t read_stack_pointer_operand(const CPU& cpu,
                                          std::uint32_t register_index) {
-    return register_index == CPU::kRegisterCount
-               ? cpu.get_stack_pointer()
-               : cpu.read_register(register_index);
+    if (register_index == CPU::kRegisterCount) {
+        const std::uint64_t sp = cpu.get_stack_pointer();
+        if (cpu.architectural_exceptions()
+            && cpu.get_mmu().is_sp_alignment_check_enabled(
+                static_cast<unsigned>(cpu.get_current_el()))
+            && (sp & 0xFULL) != 0u) {
+            throw SynchronousExceptionSignal{
+                make_sp_alignment(cpu.get_program_counter())};
+        }
+        return sp;
+    }
+    return cpu.read_register(register_index);
 }
 std::uint64_t width_mask(bool is64) {
     return is64 ? std::numeric_limits<std::uint64_t>::max() : 0xFFFFFFFFull;
@@ -388,11 +426,23 @@ std::uint64_t extend_register_offset(std::uint64_t rm_value,
                                      std::uint32_t shift) {
     std::uint64_t value;
     switch (option) {
+    case 0u: // UXTB
+        value = rm_value & 0xFFull;
+        break;
+    case 1u: // UXTH
+        value = rm_value & 0xFFFFull;
+        break;
     case 2u: // UXTW: zero-extend Wm
         value = rm_value & 0xFFFFFFFFull;
         break;
     case 3u: // UXTX / LSL: full Xm
         value = rm_value;
+        break;
+    case 4u: // SXTB
+        value = static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int8_t>(rm_value)));
+        break;
+    case 5u: // SXTH
+        value = static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int16_t>(rm_value)));
         break;
     case 6u: // SXTW: sign-extend Wm
         value = static_cast<std::uint64_t>(
@@ -668,6 +718,22 @@ std::uint8_t arithmetic_flags(std::uint64_t left, std::uint64_t right,
     if (overflow) flags |= kOverflow;
     return flags;
 }
+std::uint8_t arithmetic_with_carry_flags(std::uint64_t left, std::uint64_t right,
+                                         std::uint64_t sum1, std::uint64_t result,
+                                         bool is64) {
+    const std::uint64_t mask = width_mask(is64);
+    const std::uint64_t sign = is64 ? (1ull << 63u) : (1ull << 31u);
+    left &= mask;
+    right &= mask;
+    sum1 &= mask;
+    result &= mask;
+    std::uint8_t flags = (result & sign) != 0 ? kNegative : 0;
+    if (result == 0) flags |= kZero;
+    if ((sum1 < left) || (result < sum1)) flags |= kCarry;
+    const bool overflow = (((~(left ^ right)) & (left ^ result) & sign) != 0);
+    if (overflow) flags |= kOverflow;
+    return flags;
+}
 bool condition_holds(std::uint32_t condition, std::uint8_t nzcv) {
     const bool n = (nzcv & kNegative) != 0;
     const bool z = (nzcv & kZero) != 0;
@@ -819,41 +885,71 @@ public:
     void write_u32(std::size_t offset, std::uint32_t value) { write(offset, 4u, value); }
     void write_u64(std::size_t offset, std::uint64_t value) { write(offset, 8u, value); }
 
-    // Explicit check used by the pair/quadword paths that issue several
-    // element accesses for one architectural access (and to give 128-bit
-    // SIMD accesses their 16-byte alignment requirement).
+    // Explicit check used by the pair/quadword/exclusive/LSE paths.
     void check_access(std::uint64_t address, unsigned width,
-                      AccessType access) const {
+                      AccessType access,
+                      bool require_natural_align = false) const {
         if (!architectural_) {
             return;
         }
-        if (!cpu_.get_mmu().is_stage1_enabled() && !cpu_.get_mmu().is_stage2_enabled(static_cast<unsigned>(cpu_.get_current_el()))) {
-            check(address, width, access);
-            return;
-        }
-        translate_or_fault(address, width, access);
-        const std::uint64_t page1 = address & ~4095ULL;
-        const std::uint64_t page2 = (address + width - 1u) & ~4095ULL;
-        if (page1 != page2) {
-            translate_or_fault(address + width - 1u, 1u, access);
-        }
+        std::uint64_t pa1 = 0;
+        std::uint64_t pa2 = 0;
+        unsigned first_bytes = 0;
+        unsigned second_bytes = 0;
+        translate_access_pages(address, width, access, true,
+                               require_natural_align, false,
+                               pa1, first_bytes, pa2, second_bytes);
     }
-    // Range/PA check without the alignment test (used where a wider
-    // architectural access has a coarser alignment rule than its width).
+    // Range/PA check without the width-alignment test (used where a wider
+    // architectural access has a coarser alignment rule, or DC ZVA).
     void check_range(std::uint64_t address, unsigned width,
-                     AccessType access) const {
+                     AccessType access,
+                     bool reject_device = false) const {
         if (!architectural_) {
             return;
         }
-        if (!cpu_.get_mmu().is_stage1_enabled() && !cpu_.get_mmu().is_stage2_enabled(static_cast<unsigned>(cpu_.get_current_el()))) {
-            check_address_size_and_range(address, width, access);
+        std::uint64_t pa1 = 0;
+        std::uint64_t pa2 = 0;
+        unsigned first_bytes = 0;
+        unsigned second_bytes = 0;
+        translate_access_pages(address, width, access, false,
+                               false, reject_device,
+                               pa1, first_bytes, pa2, second_bytes);
+    }
+    // Architectural cache block zeroing (DC ZVA)
+    void cache_zero_block(std::uint64_t block_va, std::size_t size) {
+        if (!architectural_) {
+            for (std::size_t offset = 0; offset < size; offset += 8u) {
+                memory_.write_u64(static_cast<std::size_t>(block_va + offset), 0ULL);
+            }
             return;
         }
-        translate_or_fault(address, width, access);
-        const std::uint64_t page1 = address & ~4095ULL;
-        const std::uint64_t page2 = (address + width - 1u) & ~4095ULL;
-        if (page1 != page2) {
-            translate_or_fault(address + width - 1u, 1u, access);
+        std::uint64_t pa1 = 0;
+        std::uint64_t pa2 = 0;
+        unsigned first_bytes = 0;
+        unsigned second_bytes = 0;
+        // ARM DDI 0487 C6.2.69 / D8.2.3: DC ZVA to Device memory faults with Alignment.
+        translate_access_pages(block_va, static_cast<unsigned>(size), AccessType::Write, false,
+                               false, true, pa1, first_bytes, pa2, second_bytes);
+        check_watchpoint(block_va, static_cast<unsigned>(size), AccessType::Write);
+        const_cast<CPU&>(cpu_).get_pmu().on_event(winios::ARMV8_EVENT_MEM_ACCESS, static_cast<unsigned>(cpu_.get_current_el()));
+        const_cast<CPU&>(cpu_).get_pmu().on_event(winios::ARMV8_EVENT_L1D_CACHE_WRITE, static_cast<unsigned>(cpu_.get_current_el()));
+        if (second_bytes == 0u) {
+            for (std::size_t offset = 0; offset < size; offset += 8u) {
+                memory_.write_u64(static_cast<std::size_t>(pa1 + offset), 0ULL);
+            }
+        } else {
+            for (std::size_t offset = 0; offset < first_bytes; ++offset) {
+                memory_.write_u8(static_cast<std::size_t>(pa1 + offset), 0u);
+            }
+            for (std::size_t offset = 0; offset < second_bytes; ++offset) {
+                memory_.write_u8(static_cast<std::size_t>(pa2 + offset), 0u);
+            }
+        }
+        if (cpu_.get_trace_manager()) {
+            const_cast<CPU&>(cpu_).emit_memory_write_trace(
+                instruction_address_, block_va, pa1, 0ULL,
+                static_cast<std::uint16_t>(size), is_atomic_, instruction_);
         }
     }
     // Reports an alignment fault at an explicit address. Used for the
@@ -899,22 +995,41 @@ public:
     }
 
 private:
-    std::uint64_t translate_or_fault(std::uint64_t address, unsigned width, AccessType access) const {
+    std::uint64_t page_mask_for_va(std::uint64_t va) const noexcept {
+        const auto& mmu = cpu_.get_mmu();
+        const bool s1 = mmu.is_stage1_enabled();
+        const bool s2 = mmu.is_stage2_enabled(static_cast<unsigned>(cpu_.get_current_el()));
+        if (!s1 || s2) {
+            return ~4095ULL;
+        }
+        const auto granule = ((va >> 55u) & 1ULL) != 0
+            ? mmu.get_tg1_granule()
+            : mmu.get_tg0_granule();
+        return ~(mmu::MMU::get_granule_size(granule) - 1ULL);
+    }
+
+    std::uint64_t translate_or_fault(std::uint64_t address,
+                                     unsigned alignment_width,
+                                     unsigned check_bytes,
+                                     AccessType access,
+                                     bool require_natural_align = false,
+                                     bool unaligned_override = false,
+                                     bool reject_device = false) const {
         if (!architectural_) {
             return address;
         }
         if (!cpu_.get_mmu().is_stage1_enabled() && !cpu_.get_mmu().is_stage2_enabled(static_cast<unsigned>(cpu_.get_current_el()))) {
-            if (width > 1u && (address & (std::uint64_t{width} - 1u)) != 0u) {
-                fault(address, access, FaultStatus::Alignment, width);
+            if (alignment_width > 1u && (address & (std::uint64_t{alignment_width} - 1u)) != 0u) {
+                fault(address, access, FaultStatus::Alignment, alignment_width);
             }
-            check_address_size_and_range(address, width, access);
+            check_address_size_and_range(address, check_bytes, access);
             return address;
         }
 
-        if (cpu_.get_mmu().is_alignment_check_enabled()) {
-            if (width > 1u && (address & (std::uint64_t{width} - 1u)) != 0u) {
-                fault(address, access, FaultStatus::Alignment, width);
-            }
+        const bool is_unaligned = unaligned_override ||
+            (alignment_width > 1u && (address & (std::uint64_t{alignment_width} - 1u)) != 0u);
+        if ((require_natural_align || cpu_.get_mmu().is_alignment_check_enabled()) && is_unaligned) {
+            fault(address, access, FaultStatus::Alignment, alignment_width);
         }
 
         mmu::TranslationFault mmu_fault;
@@ -929,77 +1044,197 @@ private:
             if (mmu_fault.is_stage2) {
                 SynchronousException e = make_data_abort(
                     false /* from lower EL */, access, static_cast<FaultStatus>(mmu_fault.fsc()),
-                    address, instruction_address_, width);
+                    address, instruction_address_, alignment_width);
                 e.has_fault_ipa = true;
                 e.fault_ipa = mmu_fault.fault_ipa;
                 e.target_el = 2;
                 throw SynchronousExceptionSignal{e};
             }
-            fault(address, access, static_cast<FaultStatus>(mmu_fault.fsc()), width);
+            fault(address, access, static_cast<FaultStatus>(mmu_fault.fsc()), alignment_width);
         }
 
-        if (is_device && width > 1u && (address & (std::uint64_t{width} - 1u)) != 0u) {
-            fault(address, access, FaultStatus::Alignment, width);
+        if (is_device && (reject_device || is_unaligned)) {
+            fault(address, access, FaultStatus::Alignment, alignment_width);
         }
         const std::uint64_t pa = pa_opt.value();
         if (cpu_.get_gic().is_mmio_address(pa)) {
             return pa;
         }
         const std::uint64_t size = static_cast<std::uint64_t>(memory_.size());
-        if (pa > size || static_cast<std::uint64_t>(width) > size - pa) {
-            fault(address, access, FaultStatus::SynchronousExternal, width);
+        if (pa > size || static_cast<std::uint64_t>(check_bytes) > size - pa) {
+            fault(address, access, FaultStatus::SynchronousExternal, alignment_width);
         }
         return pa;
     }
 
+    void translate_access_pages(std::uint64_t address, unsigned width,
+                                AccessType access, bool enforce_alignment,
+                                bool require_natural_align, bool reject_device,
+                                std::uint64_t& pa1, unsigned& first_bytes,
+                                std::uint64_t& pa2, unsigned& second_bytes) const {
+        if (!architectural_) {
+            pa1 = address;
+            first_bytes = width;
+            pa2 = 0;
+            second_bytes = 0;
+            return;
+        }
+        if (!cpu_.get_mmu().is_stage1_enabled() && !cpu_.get_mmu().is_stage2_enabled(static_cast<unsigned>(cpu_.get_current_el()))) {
+            pa1 = translate_or_fault(address, enforce_alignment ? width : 1u, width, access,
+                                     require_natural_align, false, reject_device);
+            first_bytes = width;
+            pa2 = 0;
+            second_bytes = 0;
+            return;
+        }
+        const std::uint64_t page_mask = page_mask_for_va(address);
+        const std::uint64_t page1 = address & page_mask;
+        const std::uint64_t page2 = (width > 1u) ? ((address + width - 1u) & page_mask) : page1;
+        if (page1 == page2) {
+            pa1 = translate_or_fault(address, enforce_alignment ? width : 1u, width, access,
+                                     require_natural_align, false, reject_device);
+            first_bytes = width;
+            pa2 = 0;
+            second_bytes = 0;
+            return;
+        }
+        first_bytes = static_cast<unsigned>(page2 - address);
+        second_bytes = width - first_bytes;
+        const unsigned align_w = enforce_alignment ? width : 1u;
+        pa1 = translate_or_fault(address, align_w, first_bytes, access,
+                                 require_natural_align, false, reject_device);
+        const bool orig_unaligned = enforce_alignment && width > 1u &&
+            (address & (std::uint64_t{width} - 1u)) != 0u;
+        pa2 = translate_or_fault(page2, align_w, second_bytes, access,
+                                 false, orig_unaligned, reject_device);
+    }
+
     std::uint64_t read(std::size_t offset, unsigned width, bool emit_trace_event = true) const {
-        const std::uint64_t pa = translate_or_fault(offset, width, AccessType::Read);
+        std::uint64_t pa1 = 0;
+        std::uint64_t pa2 = 0;
+        unsigned first_bytes = 0;
+        unsigned second_bytes = 0;
+        translate_access_pages(offset, width, AccessType::Read, true, false, false,
+                               pa1, first_bytes, pa2, second_bytes);
         check_watchpoint(offset, width, AccessType::Read);
         const_cast<CPU&>(cpu_).get_pmu().on_event(winios::ARMV8_EVENT_MEM_ACCESS, static_cast<unsigned>(cpu_.get_current_el()));
         const_cast<CPU&>(cpu_).get_pmu().on_event(winios::ARMV8_EVENT_L1D_CACHE_ACCESS, static_cast<unsigned>(cpu_.get_current_el()));
         std::uint64_t value = 0;
-        if (cpu_.get_gic().is_mmio_address(pa)) {
+        if (cpu_.get_gic().is_mmio_address(pa1)) {
             if (winios::replay::is_replay_active()) {
-                if (!winios::replay::hook_replay_mmio_read(static_cast<std::uint16_t>(cpu_.get_core_id()), instruction_address_, cpu_.get_instruction_retirement_count(), pa, width, value)) {
-                    value = cpu_.get_gic().read_mmio(pa, width);
+                if (!winios::replay::hook_replay_mmio_read(static_cast<std::uint16_t>(cpu_.get_core_id()), instruction_address_, cpu_.get_instruction_retirement_count(), pa1, width, value)) {
+                    value = cpu_.get_gic().read_mmio(pa1, width);
                 }
             } else {
-                value = cpu_.get_gic().read_mmio(pa, width);
-                winios::sndl::hook_mmio_read(static_cast<std::uint16_t>(cpu_.get_core_id()), instruction_address_, cpu_.get_instruction_retirement_count(), pa, value, width, 0);
+                value = cpu_.get_gic().read_mmio(pa1, width);
+                winios::sndl::hook_mmio_read(static_cast<std::uint16_t>(cpu_.get_core_id()), instruction_address_, cpu_.get_instruction_retirement_count(), pa1, value, width, 0);
+            }
+        } else if (cpu_.get_aic() && pa1 >= cpu_.get_aic()->mmio_base() &&
+                   pa1 < (cpu_.get_aic()->mmio_base() + cpu_.get_aic()->mmio_size())) {
+            const std::uint64_t aic_offset = pa1 - cpu_.get_aic()->mmio_base();
+            value = cpu_.get_aic()->read_register(aic_offset, width);
+            winios::device::MmioTransaction tx{};
+            tx.cycle = cpu_.get_instruction_retirement_count();
+            tx.pc = instruction_address_;
+            tx.physical_address = pa1;
+            tx.width = width;
+            tx.is_write = false;
+            tx.value = value;
+            tx.privilege_el = static_cast<unsigned>(cpu_.get_current_el());
+            tx.device_class = winios::device::DeviceClassification::AppleAic;
+            winios::device::MmioDiagnostics::instance().record(tx);
+        } else if (cpu_.get_device_bus() && cpu_.get_device_bus()->is_device_address(pa1)) {
+            value = cpu_.get_device_bus()->read_mmio(pa1, width, static_cast<std::uint32_t>(cpu_.get_core_id()), cpu_.get_instruction_retirement_count());
+            winios::device::MmioTransaction tx{};
+            tx.cycle = cpu_.get_instruction_retirement_count();
+            tx.pc = instruction_address_;
+            tx.physical_address = pa1;
+            tx.width = width;
+            tx.is_write = false;
+            tx.value = value;
+            tx.privilege_el = static_cast<unsigned>(cpu_.get_current_el());
+            tx.device_class = winios::device::MmioDiagnostics::classify_address(pa1);
+            winios::device::MmioDiagnostics::instance().record(tx);
+        } else if (second_bytes == 0u) {
+            switch (width) {
+            case 1u: value = memory_.read_u8(static_cast<std::size_t>(pa1)); break;
+            case 2u: value = memory_.read_u16(static_cast<std::size_t>(pa1)); break;
+            case 4u: value = memory_.read_u32(static_cast<std::size_t>(pa1)); break;
+            default: value = memory_.read_u64(static_cast<std::size_t>(pa1)); break;
             }
         } else {
-            switch (width) {
-            case 1u: value = memory_.read_u8(static_cast<std::size_t>(pa)); break;
-            case 2u: value = memory_.read_u16(static_cast<std::size_t>(pa)); break;
-            case 4u: value = memory_.read_u32(static_cast<std::size_t>(pa)); break;
-            default: value = memory_.read_u64(static_cast<std::size_t>(pa)); break;
+            // Unaligned Normal-memory access spanning two pages (little-endian).
+            for (unsigned i = 0; i < first_bytes; ++i) {
+                value |= static_cast<std::uint64_t>(memory_.read_u8(static_cast<std::size_t>(pa1 + i))) << (i * 8u);
+            }
+            for (unsigned i = 0; i < second_bytes; ++i) {
+                value |= static_cast<std::uint64_t>(memory_.read_u8(static_cast<std::size_t>(pa2 + i))) << ((first_bytes + i) * 8u);
             }
         }
         if (emit_trace_event && cpu_.get_trace_manager()) {
             const_cast<CPU&>(cpu_).emit_memory_read_trace(
-                instruction_address_, offset, pa, value,
+                instruction_address_, offset, pa1, value,
                 static_cast<std::uint16_t>(width), is_atomic_, instruction_);
         }
         return value;
     }
     void write(std::size_t offset, unsigned width, std::uint64_t value) {
-        const std::uint64_t pa = translate_or_fault(offset, width, AccessType::Write);
+        std::uint64_t pa1 = 0;
+        std::uint64_t pa2 = 0;
+        unsigned first_bytes = 0;
+        unsigned second_bytes = 0;
+        translate_access_pages(offset, width, AccessType::Write, true, false, false,
+                               pa1, first_bytes, pa2, second_bytes);
         check_watchpoint(offset, width, AccessType::Write);
         const_cast<CPU&>(cpu_).get_pmu().on_event(winios::ARMV8_EVENT_MEM_ACCESS, static_cast<unsigned>(cpu_.get_current_el()));
         const_cast<CPU&>(cpu_).get_pmu().on_event(winios::ARMV8_EVENT_L1D_CACHE_WRITE, static_cast<unsigned>(cpu_.get_current_el()));
-        if (cpu_.get_gic().is_mmio_address(pa)) {
-            const_cast<CPU&>(cpu_).get_gic().write_mmio(pa, value, width);
-        } else {
+        if (cpu_.get_gic().is_mmio_address(pa1)) {
+            const_cast<CPU&>(cpu_).get_gic().write_mmio(pa1, value, width);
+        } else if (cpu_.get_aic() && pa1 >= cpu_.get_aic()->mmio_base() &&
+                   pa1 < (cpu_.get_aic()->mmio_base() + cpu_.get_aic()->mmio_size())) {
+            const std::uint64_t aic_offset = pa1 - cpu_.get_aic()->mmio_base();
+            cpu_.get_aic()->write_register(aic_offset, value, width);
+            winios::device::MmioTransaction tx{};
+            tx.cycle = cpu_.get_instruction_retirement_count();
+            tx.pc = instruction_address_;
+            tx.physical_address = pa1;
+            tx.width = width;
+            tx.is_write = true;
+            tx.value = value;
+            tx.privilege_el = static_cast<unsigned>(cpu_.get_current_el());
+            tx.device_class = winios::device::DeviceClassification::AppleAic;
+            winios::device::MmioDiagnostics::instance().record(tx);
+        } else if (cpu_.get_device_bus() && cpu_.get_device_bus()->is_device_address(pa1)) {
+            cpu_.get_device_bus()->write_mmio(pa1, value, width, static_cast<std::uint32_t>(cpu_.get_core_id()), cpu_.get_instruction_retirement_count());
+            winios::device::MmioTransaction tx{};
+            tx.cycle = cpu_.get_instruction_retirement_count();
+            tx.pc = instruction_address_;
+            tx.physical_address = pa1;
+            tx.width = width;
+            tx.is_write = true;
+            tx.value = value;
+            tx.privilege_el = static_cast<unsigned>(cpu_.get_current_el());
+            tx.device_class = winios::device::MmioDiagnostics::classify_address(pa1);
+            winios::device::MmioDiagnostics::instance().record(tx);
+        } else if (second_bytes == 0u) {
             switch (width) {
-            case 1u: memory_.write_u8(static_cast<std::size_t>(pa), static_cast<std::uint8_t>(value)); break;
-            case 2u: memory_.write_u16(static_cast<std::size_t>(pa), static_cast<std::uint16_t>(value)); break;
-            case 4u: memory_.write_u32(static_cast<std::size_t>(pa), static_cast<std::uint32_t>(value)); break;
-            default: memory_.write_u64(static_cast<std::size_t>(pa), value); break;
+            case 1u: memory_.write_u8(static_cast<std::size_t>(pa1), static_cast<std::uint8_t>(value)); break;
+            case 2u: memory_.write_u16(static_cast<std::size_t>(pa1), static_cast<std::uint16_t>(value)); break;
+            case 4u: memory_.write_u32(static_cast<std::size_t>(pa1), static_cast<std::uint32_t>(value)); break;
+            default: memory_.write_u64(static_cast<std::size_t>(pa1), value); break;
+            }
+        } else {
+            // Unaligned Normal-memory write spanning two pages after both translated cleanly.
+            for (unsigned i = 0; i < first_bytes; ++i) {
+                memory_.write_u8(static_cast<std::size_t>(pa1 + i), static_cast<std::uint8_t>((value >> (i * 8u)) & 0xFFu));
+            }
+            for (unsigned i = 0; i < second_bytes; ++i) {
+                memory_.write_u8(static_cast<std::size_t>(pa2 + i), static_cast<std::uint8_t>((value >> ((first_bytes + i) * 8u)) & 0xFFu));
             }
         }
         if (cpu_.get_trace_manager()) {
             const_cast<CPU&>(cpu_).emit_memory_write_trace(
-                instruction_address_, offset, pa, value,
+                instruction_address_, offset, pa1, value,
                 static_cast<std::uint16_t>(width), is_atomic_, instruction_);
         }
     }
@@ -1026,8 +1261,18 @@ private:
         if (cpu_.get_gic().is_mmio_address(address)) {
             return;
         }
+        if (cpu_.get_aic() && address >= cpu_.get_aic()->mmio_base() &&
+            address < (cpu_.get_aic()->mmio_base() + cpu_.get_aic()->mmio_size())) {
+            return;
+        }
+        if (cpu_.get_device_bus() && cpu_.get_device_bus()->is_device_address(address)) {
+            return;
+        }
         const std::uint64_t size = static_cast<std::uint64_t>(memory_.size());
         if (address > size || static_cast<std::uint64_t>(width) > size - address) {
+            winios::device::MmioDiagnostics::instance().record_fault(
+                instruction_address_, address, width, (access == AccessType::Write),
+                static_cast<unsigned>(cpu_.get_current_el()), "Physical address out of RAM bounds and unmapped in MMIO");
             fault(address, access, FaultStatus::SynchronousExternal, width);
         }
     }
@@ -1139,13 +1384,56 @@ bool disassemble_exclusive_or_atomic(std::uint32_t instruction,
         }
         return false;
     }
+    if ((instruction & 0x3FFFFC00u) == 0x38BFC000u) {
+        const std::uint32_t rcpc_size = (instruction >> 30u) & 0x3u;
+        const std::uint32_t base = (instruction >> 5u) & 0x1Fu;
+        const std::uint32_t target = instruction & 0x1Fu;
+        std::string mnemonic = "LDAPR";
+        if (rcpc_size == 0u) {
+            mnemonic += "B";
+        } else if (rcpc_size == 1u) {
+            mnemonic += "H";
+        }
+        std::ostringstream stream;
+        stream << mnemonic << ' ' << access_register_name(target, rcpc_size)
+               << ", [" << stack_register_name(base) << ']';
+        text = stream.str();
+        return true;
+    }
+    if ((instruction & 0x3F200C00u) == 0x19000000u) {
+        const std::uint32_t rcpc_size = (instruction >> 30u) & 0x3u;
+        const std::uint32_t opc = (instruction >> 22u) & 0x3u;
+        const std::int32_t imm9 = static_cast<std::int32_t>((instruction >> 12u) & 0x1FFu) << 23 >> 23;
+        const std::uint32_t base = (instruction >> 5u) & 0x1Fu;
+        const std::uint32_t target = instruction & 0x1Fu;
+        if ((opc == 2u && rcpc_size == 3u) || (opc == 3u && rcpc_size >= 2u)) {
+            return false;
+        }
+        std::string mnemonic = (opc == 0u) ? "STLUR" : "LDAPUR";
+        if (opc >= 2u) {
+            mnemonic += (rcpc_size == 0u) ? "SB" : (rcpc_size == 1u ? "SH" : "SW");
+        } else if (rcpc_size == 0u) {
+            mnemonic += "B";
+        } else if (rcpc_size == 1u) {
+            mnemonic += "H";
+        }
+        const bool is_64 = (opc == 2u) || (opc <= 1u && rcpc_size == 3u);
+        std::ostringstream stream;
+        stream << mnemonic << ' ' << register_name(target, is_64) << ", [" << stack_register_name(base);
+        if (imm9 != 0) {
+            stream << ", #" << imm9;
+        }
+        stream << ']';
+        text = stream.str();
+        return true;
+    }
     if ((instruction & kLseCasMask) == kLseCasPattern) {
         const std::uint32_t source = (instruction >> 16u) & 0x1Fu;
         const std::uint32_t base = (instruction >> 5u) & 0x1Fu;
         const std::uint32_t target = instruction & 0x1Fu;
         std::string mnemonic = "CAS";
-        if ((instruction & (1u << 23u)) != 0) mnemonic += "A";
-        if ((instruction & (1u << 22u)) != 0) mnemonic += "L";
+        if ((instruction & (1u << 22u)) != 0) mnemonic += "A";
+        if ((instruction & (1u << 15u)) != 0) mnemonic += "L";
         if (size_field == 0u) mnemonic += "B";
         else if (size_field == 1u) mnemonic += "H";
         std::ostringstream stream;
@@ -1803,6 +2091,10 @@ inline std::uint16_t sysreg_key(std::uint32_t instruction) noexcept {
 constexpr std::uint16_t kSysregNZCV     = (1u<<14)|(3u<<11)|(4u<<7)|(2u<<3)|0u; // 0x5A10
 // op0=3, op1=3, CRn=4, CRm=2, op2=1  -> DAIF       key = (1<<14)|(3<<11)|(4<<7)|(2<<3)|1
 constexpr std::uint16_t kSysregDAIF     = (1u<<14)|(3u<<11)|(4u<<7)|(2u<<3)|1u; // 0x5A11
+// op0=3, op1=3, CRn=4, CRm=2, op2=6  -> SSBS       key = (1<<14)|(3<<11)|(4<<7)|(2<<3)|6
+constexpr std::uint16_t kSysregSSBS     = (1u<<14)|(3u<<11)|(4u<<7)|(2u<<3)|6u; // 0x5A16
+// op0=3, op1=0, CRn=4, CRm=2, op2=3  -> PAN        key = (1<<14)|(0<<11)|(4<<7)|(2<<3)|3
+constexpr std::uint16_t kSysregPAN      = (1u<<14)|(0u<<11)|(4u<<7)|(2u<<3)|3u; // 0x4213
 // op0=3, op1=0, CRn=4, CRm=2, op2=2  -> CurrentEL  key = (1<<14)|(0<<11)|(4<<7)|(2<<3)|2
 constexpr std::uint16_t kSysregCurrentEL= (1u<<14)|(0u<<11)|(4u<<7)|(2u<<3)|2u; // 0x4212
 // op0=3, op1=0, CRn=4, CRm=0, op2=0  -> SPSR_EL1   key = (1<<14)|(0<<11)|(4<<7)|(0<<3)|0
@@ -1969,6 +2261,23 @@ constexpr std::uint16_t kSysregDBGWCR3_EL1   = (0u<<14)|(0u<<11)|(0u<<7)|(3u<<3)
 // ID_AA64DFR0_EL1: op0=3, op1=0, CRn=0, CRm=5, op2=0 -> key = (1<<14)|(0<<11)|(0<<7)|(5<<3)|0
 constexpr std::uint16_t kSysregID_AA64DFR0_EL1 = (1u<<14)|(0u<<11)|(0u<<7)|(5u<<3)|0u;  // 0x4028
 
+// ARM64e Pointer Authentication Key system registers
+// APIAKey: CRn=2, CRm=1, op2=0..1
+constexpr std::uint16_t kSysregAPIAKeyLo_EL1 = (1u<<14)|(0u<<11)|(2u<<7)|(1u<<3)|0u; // 0x4108
+constexpr std::uint16_t kSysregAPIAKeyHi_EL1 = (1u<<14)|(0u<<11)|(2u<<7)|(1u<<3)|1u; // 0x4109
+// APIBKey: CRn=2, CRm=1, op2=2..3
+constexpr std::uint16_t kSysregAPIBKeyLo_EL1 = (1u<<14)|(0u<<11)|(2u<<7)|(1u<<3)|2u; // 0x410A
+constexpr std::uint16_t kSysregAPIBKeyHi_EL1 = (1u<<14)|(0u<<11)|(2u<<7)|(1u<<3)|3u; // 0x410B
+// APDAKey: CRn=2, CRm=2, op2=0..1
+constexpr std::uint16_t kSysregAPDAKeyLo_EL1 = (1u<<14)|(0u<<11)|(2u<<7)|(2u<<3)|0u; // 0x4110
+constexpr std::uint16_t kSysregAPDAKeyHi_EL1 = (1u<<14)|(0u<<11)|(2u<<7)|(2u<<3)|1u; // 0x4111
+// APDBKey: CRn=2, CRm=2, op2=2..3
+constexpr std::uint16_t kSysregAPDBKeyLo_EL1 = (1u<<14)|(0u<<11)|(2u<<7)|(2u<<3)|2u; // 0x4112
+constexpr std::uint16_t kSysregAPDBKeyHi_EL1 = (1u<<14)|(0u<<11)|(2u<<7)|(2u<<3)|3u; // 0x4113
+// APGAKey: CRn=2, CRm=3, op2=0..1
+constexpr std::uint16_t kSysregAPGAKeyLo_EL1 = (1u<<14)|(0u<<11)|(2u<<7)|(3u<<3)|0u; // 0x4118
+constexpr std::uint16_t kSysregAPGAKeyHi_EL1 = (1u<<14)|(0u<<11)|(2u<<7)|(3u<<3)|1u; // 0x4119
+
 inline bool is_pmu_reg(std::uint16_t key) noexcept {
     switch (key) {
     case kSysregPMCR_EL0:
@@ -2024,6 +2333,7 @@ const char* sysreg_name(std::uint16_t key) noexcept {
     switch (key) {
     case kSysregNZCV:     return "NZCV";
     case kSysregDAIF:     return "DAIF";
+    case kSysregSSBS:     return "SSBS";
     case kSysregCurrentEL:return "CurrentEL";
     case kSysregSPSR_EL1: return "SPSR_EL1";
     case kSysregELR_EL1:  return "ELR_EL1";
@@ -2146,6 +2456,16 @@ const char* sysreg_name(std::uint16_t key) noexcept {
     case kSysregDBGWCR2_EL1:    return "DBGWCR2_EL1";
     case kSysregDBGWCR3_EL1:    return "DBGWCR3_EL1";
     case kSysregID_AA64DFR0_EL1:return "ID_AA64DFR0_EL1";
+    case kSysregAPIAKeyLo_EL1:  return "APIAKeyLo_EL1";
+    case kSysregAPIAKeyHi_EL1:  return "APIAKeyHi_EL1";
+    case kSysregAPIBKeyLo_EL1:  return "APIBKeyLo_EL1";
+    case kSysregAPIBKeyHi_EL1:  return "APIBKeyHi_EL1";
+    case kSysregAPDAKeyLo_EL1:  return "APDAKeyLo_EL1";
+    case kSysregAPDAKeyHi_EL1:  return "APDAKeyHi_EL1";
+    case kSysregAPDBKeyLo_EL1:  return "APDBKeyLo_EL1";
+    case kSysregAPDBKeyHi_EL1:  return "APDBKeyHi_EL1";
+    case kSysregAPGAKeyLo_EL1:  return "APGAKeyLo_EL1";
+    case kSysregAPGAKeyHi_EL1:  return "APGAKeyHi_EL1";
     default:              return nullptr;
     }
 }
@@ -2164,13 +2484,16 @@ inline bool is_sysreg_instr(std::uint32_t instr) noexcept {
 //   [4:0]   = M (Mode): bit4=0 (AArch64), bits[3:2]=EL, bit0=SPSel
 inline std::uint32_t encode_spsr(std::uint8_t nzcv, std::uint8_t daif,
                                   std::uint64_t el, bool sp_sel,
-                                  bool il = false, bool ss = false) noexcept {
+                                  bool il = false, bool ss = false,
+                                  bool ssbs = false, bool pan = false) noexcept {
     const std::uint32_t m = (el == 0)
         ? 0u
         : static_cast<std::uint32_t>(((el & 0x3u) << 2u) | (sp_sel ? 0x1u : 0x0u));
     return (static_cast<std::uint32_t>(nzcv & 0xFu) << 28u)
+         | (pan ? (1u << 22u) : 0u)
          | (ss ? (1u << 21u) : 0u)
          | (il ? (1u << 20u) : 0u)
+         | (ssbs ? (1u << 12u) : 0u)
          | (static_cast<std::uint32_t>(daif & 0xFu) << 6u)
          | m;
 }
@@ -2323,6 +2646,23 @@ bool disassemble_fp_simd(std::uint32_t instruction, std::string& text) {
         return true;
     }
 
+    // 4b. Floating-point Conditional Select (FCSEL)
+    if ((instruction & 0xFF200C00u) == 0x1E200C00u) {
+        static constexpr const char* kConds[] = {
+            "EQ", "NE", "CS", "CC", "MI", "PL", "VS", "VC",
+            "HI", "LS", "GE", "LT", "GT", "LE", "AL", "NV"
+        };
+        const std::uint32_t ftype = (instruction >> 22u) & 0x3u;
+        const std::uint32_t rm = (instruction >> 16u) & 0x1Fu;
+        const std::uint32_t cond = (instruction >> 12u) & 0xFu;
+        const std::uint32_t rn = (instruction >> 5u) & 0x1Fu;
+        const std::uint32_t rd = instruction & 0x1Fu;
+        if (ftype > 1) return false;
+        char p = (ftype == 0) ? 'S' : 'D';
+        text = "FCSEL " + fp_reg(p, rd) + ", " + fp_reg(p, rn) + ", " + fp_reg(p, rm) + ", " + std::string(kConds[cond]);
+        return true;
+    }
+
     // 5. Scalar FP immediate
     if ((instruction & 0xFF201FE0u) == 0x1E201000u) {
         const std::uint32_t ftype = (instruction >> 22u) & 0x3u;
@@ -2426,6 +2766,10 @@ bool disassemble_fp_simd(std::uint32_t instruction, std::string& text) {
             text = "MSR DAIFClr, #" + std::to_string(crm);
             return true;
         }
+        if (op1 == 3u && op2 == 1u && crm <= 1u) {
+            text = "MSR SSBS, #" + std::to_string(crm);
+            return true;
+        }
     }
     // Generic MRS/MSR register (op0=3, system registers).
     if (is_sysreg_instr(instruction)) {
@@ -2458,6 +2802,18 @@ bool disassemble_fp_simd(std::uint32_t instruction, std::string& text) {
             case 3: text = "WFI"; return true;
             case 4: text = "SEV"; return true;
             case 5: text = "SEVL"; return true;
+            case 8: text = "PACIA1716"; return true;
+            case 10: text = "PACIB1716"; return true;
+            case 12: text = "AUTIA1716"; return true;
+            case 14: text = "AUTIB1716"; return true;
+            case 24: text = "PACIAZ"; return true;
+            case 25: text = "PACIASP"; return true;
+            case 26: text = "PACIBZ"; return true;
+            case 27: text = "PACIBSP"; return true;
+            case 28: text = "AUTIAZ"; return true;
+            case 29: text = "AUTIASP"; return true;
+            case 30: text = "AUTIBZ"; return true;
+            case 31: text = "AUTIBSP"; return true;
             default: text = "HINT #" + std::to_string(imm7); return true;
             }
         }
@@ -2554,8 +2910,9 @@ bool disassemble_fp_simd(std::uint32_t instruction, std::string& text) {
         return true;
     }
 
-    // 8b. Advanced SIMD 3-Same Floating-Point
-    if ((instruction & 0x9F200400u) == 0x0E200400u && (((instruction >> 11u) & 0x18u) == 0x18u)) {
+    // 8b. Advanced SIMD 3-Same Floating-Point (Vector and Scalar)
+    if ((instruction & 0x8F200400u) == 0x0E200400u && (((instruction >> 11u) & 0x18u) == 0x18u)) {
+        const bool is_scalar = (instruction & 0x10000000u) != 0;
         const bool q = (instruction & 0x40000000u) != 0;
         const bool u = (instruction & 0x20000000u) != 0;
         const bool bit23 = (instruction & (1u << 23u)) != 0;
@@ -2564,29 +2921,35 @@ bool disassemble_fp_simd(std::uint32_t instruction, std::string& text) {
         const std::uint32_t opcode = (instruction >> 11u) & 0x1Fu;
         const std::uint32_t rn = (instruction >> 5u) & 0x1Fu;
         const std::uint32_t rd = instruction & 0x1Fu;
-        if (sz == 1 && !q) return false;
+        if (sz == 1 && !q && !is_scalar) return false;
         const std::string arr = (sz == 0) ? (q ? ".4S" : ".2S") : ".2D";
         const char* m = nullptr;
         if (opcode == 0b11010) {
             if (!u) m = bit23 ? "FSUB" : "FADD";
-            else if (!bit23) m = "FADDP";
+            else if (!bit23) m = is_scalar ? nullptr : "FADDP";
+            else m = "FABD";
         } else if (opcode == 0b11011 && u && !bit23) {
             m = "FMUL";
         } else if (opcode == 0b11111 && u && !bit23) {
             m = "FDIV";
         } else if (opcode == 0b11110) {
             if (!u) m = bit23 ? "FMIN" : "FMAX";
-            else m = bit23 ? "FMINP" : "FMAXP";
+            else m = is_scalar ? nullptr : (bit23 ? "FMINP" : "FMAXP");
         } else if (opcode == 0b11000) {
             if (!u) m = bit23 ? "FMINNM" : "FMAXNM";
-            else m = bit23 ? "FMINNMP" : "FMAXNMP";
+            else m = is_scalar ? nullptr : (bit23 ? "FMINNMP" : "FMAXNMP");
         } else if (opcode == 0b11100) {
             if (!u && !bit23) m = "FCMEQ";
             else if (u && !bit23) m = "FCMGE";
             else if (u && bit23) m = "FCMGT";
         }
         if (m) {
-            text = std::string(m) + " V" + std::to_string(rd) + arr + ", V" + std::to_string(rn) + arr + ", V" + std::to_string(rm) + arr;
+            if (is_scalar) {
+                const char p = (sz == 0) ? 'S' : 'D';
+                text = std::string(m) + " " + fp_reg(p, rd) + ", " + fp_reg(p, rn) + ", " + fp_reg(p, rm);
+            } else {
+                text = std::string(m) + " V" + std::to_string(rd) + arr + ", V" + std::to_string(rn) + arr + ", V" + std::to_string(rm) + arr;
+            }
             return true;
         }
     }
@@ -2615,6 +2978,7 @@ bool disassemble_fp_simd(std::uint32_t instruction, std::string& text) {
         else if (opcode == 0b01101 && size < 3) m = u ? "UMIN" : "SMIN";
         else if (opcode == 0b10000) m = u ? "SUB" : "ADD";
         else if (opcode == 0b10001) m = u ? "CMEQ" : "CMTST";
+        else if (opcode == 0b10010 && size < 3) m = u ? "MLS" : "MLA";
         else if (opcode == 0b10011 && !u && size < 3) m = "MUL";
         else if (opcode == 0b10111 && !u) m = "ADDP";
 
@@ -2652,8 +3016,9 @@ bool disassemble_fp_simd(std::uint32_t instruction, std::string& text) {
         }
     }
 
-    // 11. Advanced SIMD 2-Reg Misc (ABS, NEG, Zero comparisons, Narrowing)
-    if ((instruction & 0x9F200C00u) == 0x0E200800u) {
+    // 11. Advanced SIMD 2-Reg Misc (ABS, NEG, Zero comparisons, Narrowing, Scalar Float)
+    if ((instruction & 0x8F200C00u) == 0x0E200800u) {
+        const bool is_scalar = (instruction & 0x10000000u) != 0;
         const bool q = (instruction & 0x40000000u) != 0;
         const bool u = (instruction & 0x20000000u) != 0;
         const std::uint32_t size = (instruction >> 22u) & 0x3u;
@@ -2667,14 +3032,15 @@ bool disassemble_fp_simd(std::uint32_t instruction, std::string& text) {
         };
         const std::string arr = suffixes[q ? 1 : 0][size];
         if (op_hi == 0b00000) {
-            if ((op_lo & 0x8u) == 0) { // Integer
+            if ((op_lo & 0x18u) != 0x18u) { // Integer
                 const char* m = nullptr;
-                if (op_lo == 0b10001) m = u ? "CMGE" : "CMGT";
+                if (op_lo == 0b01011 && size == 0 && !u) m = "CNT";
+                else if (op_lo == 0b10001) m = u ? "CMGE" : "CMGT";
                 else if (op_lo == 0b10011) m = u ? "CMLE" : "CMEQ";
                 else if (op_lo == 0b10101 && !u) m = "CMLT";
                 else if (op_lo == 0b10111) m = u ? "NEG" : "ABS";
                 if (m) {
-                    if (op_lo == 0b10111) {
+                    if (op_lo == 0b01011 || op_lo == 0b10111) {
                         text = std::string(m) + " V" + std::to_string(rd) + arr + ", V" + std::to_string(rn) + arr;
                     } else {
                         text = std::string(m) + " V" + std::to_string(rd) + arr + ", V" + std::to_string(rn) + arr + ", #0";
@@ -2684,7 +3050,7 @@ bool disassemble_fp_simd(std::uint32_t instruction, std::string& text) {
             } else { // Floating-Point
                 const bool bit23 = (size & 2u) != 0;
                 const std::uint32_t sz = size & 1u;
-                if (bit23 && (sz == 0 || q)) {
+                if (bit23 && (sz == 0 || q || is_scalar)) {
                     const std::string fp_arr = (sz == 0) ? (q ? ".4S" : ".2S") : ".2D";
                     const char* m = nullptr;
                     if (op_lo == 0b11001) m = u ? "FCMGE" : "FCMGT";
@@ -2692,7 +3058,10 @@ bool disassemble_fp_simd(std::uint32_t instruction, std::string& text) {
                     else if (op_lo == 0b11101 && !u) m = "FCMLT";
                     else if (op_lo == 0b11111) m = u ? "FNEG" : "FABS";
                     if (m) {
-                        if (op_lo == 0b11111) {
+                        if (is_scalar) {
+                            const char p = (sz == 0) ? 'S' : 'D';
+                            text = std::string(m) + " " + fp_reg(p, rd) + ", " + fp_reg(p, rn);
+                        } else if (op_lo == 0b11111) {
                             text = std::string(m) + " V" + std::to_string(rd) + fp_arr + ", V" + std::to_string(rn) + fp_arr;
                         } else {
                             text = std::string(m) + " V" + std::to_string(rd) + fp_arr + ", V" + std::to_string(rn) + fp_arr + ", #0";
@@ -2702,7 +3071,7 @@ bool disassemble_fp_simd(std::uint32_t instruction, std::string& text) {
                 }
             }
         } else if (op_hi == 0b00001) {
-            if ((op_lo == 0b00101 || op_lo == 0b01001) && size < 3) {
+            if ((op_lo == 0b00101 || op_lo == 0b01001) && size < 3 && !is_scalar) {
                 const char* const narr_dst[2][3] = {
                     {".8B", ".4H", ".2S"},
                     {".16B", ".8H", ".4S"}
@@ -2720,17 +3089,31 @@ bool disassemble_fp_simd(std::uint32_t instruction, std::string& text) {
                     text = std::string(m) + " V" + std::to_string(rd) + d_arr + ", V" + std::to_string(rn) + s_arr;
                     return true;
                 }
+            } else if (op_lo == 0b00111 && size < 3 && !is_scalar) {
+                const char* const narr_src[3] = {".8B", ".4H", ".2S"};
+                const char* const narr_src2[3] = {".16B", ".8H", ".4S"};
+                const char* const wide_dst[3] = {".8H", ".4S", ".2D"};
+                const std::string s_arr = q ? narr_src2[size] : narr_src[size];
+                const std::string d_arr = wide_dst[size];
+                const char* m = q ? "SHLL2" : "SHLL";
+                text = std::string(m) + " V" + std::to_string(rd) + d_arr + ", V" + std::to_string(rn) + s_arr + ", #" + std::to_string(8u << size);
+                return true;
             } else {
                 const bool bit23 = (size & 2u) != 0;
                 const std::uint32_t sz = size & 1u;
-                if (sz == 0 || q) {
+                if (sz == 0 || q || is_scalar) {
                     const std::string fp_arr = (sz == 0) ? (q ? ".4S" : ".2S") : ".2D";
                     const char* m = nullptr;
                     if (op_lo == 0b11111 && u && bit23) m = "FSQRT";
                     else if (op_lo == 0b11011 && !bit23) m = u ? "UCVTF" : "SCVTF";
                     else if (op_lo == 0b10111 && bit23) m = u ? "FCVTZU" : "FCVTZS";
                     if (m) {
-                        text = std::string(m) + " V" + std::to_string(rd) + fp_arr + ", V" + std::to_string(rn) + fp_arr;
+                        if (is_scalar) {
+                            const char p = (sz == 0) ? 'S' : 'D';
+                            text = std::string(m) + " " + fp_reg(p, rd) + ", " + fp_reg(p, rn);
+                        } else {
+                            text = std::string(m) + " V" + std::to_string(rd) + fp_arr + ", V" + std::to_string(rn) + fp_arr;
+                        }
                         return true;
                     }
                 }
@@ -2757,6 +3140,9 @@ bool disassemble_fp_simd(std::uint32_t instruction, std::string& text) {
             else if (opcode == 0b00100) m = u ? (q ? "USUBL2" : "USUBL") : (q ? "SSUBL2" : "SSUBL");
             else if (opcode == 0b00010) m = u ? (q ? "UADDW2" : "UADDW") : (q ? "SADDW2" : "SADDW");
             else if (opcode == 0b00110) m = u ? (q ? "USUBW2" : "USUBW") : (q ? "SSUBW2" : "SSUBW");
+            else if (opcode == 0b11000) m = u ? (q ? "UMULL2" : "UMULL") : (q ? "SMULL2" : "SMULL");
+            else if (opcode == 0b10000) m = u ? (q ? "UMLAL2" : "UMLAL") : (q ? "SMLAL2" : "SMLAL");
+            else if (opcode == 0b10100) m = u ? (q ? "UMLSL2" : "UMLSL") : (q ? "SMLSL2" : "SMLSL");
             if (m) {
                 const std::string n_arr = (opcode == 0b00010 || opcode == 0b00110) ? d_arr : m_arr;
                 text = std::string(m) + " V" + std::to_string(rd) + d_arr + ", V" + std::to_string(rn) + n_arr + ", V" + std::to_string(rm) + m_arr;
@@ -2799,6 +3185,36 @@ bool disassemble_fp_simd(std::uint32_t instruction, std::string& text) {
         if (opcode == 0b00000) m = u ? "USHR" : "SSHR";
         else if (opcode == 0b00100) m = u ? "URSHR" : "SRSHR";
         else if (opcode == 0b01010 && !u) m = "SHL";
+        else if ((opcode == 0b10000 || opcode == 0b10001) && esz < 3) {
+            const char* const narr_dst[2][3] = {
+                {".8B", ".4H", ".2S"},
+                {".16B", ".8H", ".4S"}
+            };
+            const char* const wide_src[3] = {".8H", ".4S", ".2D"};
+            const std::string d_arr = narr_dst[q ? 1 : 0][esz];
+            const std::string s_arr = wide_src[esz];
+            const char* wm = (opcode == 0b10001) ? (q ? "RSHRN2" : "RSHRN") : (q ? "SHRN2" : "SHRN");
+            text = std::string(wm) + " V" + std::to_string(rd) + d_arr + ", V" + std::to_string(rn) + s_arr + ", #" + std::to_string(shift);
+            return true;
+        } else if (opcode == 0b10100 && esz < 3) {
+            const unsigned shift_left =
+                (esz == 2) ? (immhb & 0x1Fu) : (esz == 1) ? (immhb & 0x0Fu) : (immhb & 0x07u);
+            const char* const wide_arr[3] = {".8H", ".4S", ".2D"};
+            const char* const narr_arr[2][3] = {
+                {".8B", ".4H", ".2S"},
+                {".16B", ".8H", ".4S"}
+            };
+            const std::string d_arr = wide_arr[esz];
+            const std::string n_arr = narr_arr[q ? 1 : 0][esz];
+            if (shift_left == 0) {
+                const char* wm = u ? (q ? "UXTL2" : "UXTL") : (q ? "SXTL2" : "SXTL");
+                text = std::string(wm) + " V" + std::to_string(rd) + d_arr + ", V" + std::to_string(rn) + n_arr;
+            } else {
+                const char* wm = u ? (q ? "USHLL2" : "USHLL") : (q ? "SSHLL2" : "SSHLL");
+                text = std::string(wm) + " V" + std::to_string(rd) + d_arr + ", V" + std::to_string(rn) + n_arr + ", #" + std::to_string(shift_left);
+            }
+            return true;
+        }
         if (m) {
             text = std::string(m) + " V" + std::to_string(rd) + arr + ", V" + std::to_string(rn) + arr + ", #" + std::to_string(shift);
             return true;
@@ -2806,7 +3222,7 @@ bool disassemble_fp_simd(std::uint32_t instruction, std::string& text) {
     }
 
     // 10. Advanced SIMD DUP, INS, UMOV
-    if ((instruction & 0xBFE08400u) == 0x0E000400u) {
+    if ((instruction & 0x9FE08400u) == 0x0E000400u) {
         const bool q = (instruction & 0x40000000u) != 0;
         const bool bit29 = (instruction & 0x20000000u) != 0;
         const std::uint32_t imm5 = (instruction >> 16u) & 0x1Fu;
@@ -2814,17 +3230,25 @@ bool disassemble_fp_simd(std::uint32_t instruction, std::string& text) {
         const std::uint32_t rn = (instruction >> 5u) & 0x1Fu;
         const std::uint32_t rd = instruction & 0x1Fu;
         unsigned esz = 0, idx = 0;
-        if (!decode_esz_idx(imm5, esz, idx) || bit29) return false;
+        if (!decode_esz_idx(imm5, esz, idx)) return false;
         const char* const arrs[2][4] = {
             {".8B", ".4H", ".2S", ".1D"},
             {".16B", ".8H", ".4S", ".2D"}
         };
         char elem = "BHSD"[esz];
+        if (bit29) {
+            if (!q) return false;
+            const std::uint32_t imm4 = op2;
+            const unsigned src_idx = imm4 >> esz;
+            text = "INS V" + std::to_string(rd) + "." + elem + "[" + std::to_string(idx) + "], V" +
+                   std::to_string(rn) + "." + elem + "[" + std::to_string(src_idx) + "]";
+            return true;
+        }
         if (op2 == 0b0001) { // DUP
             text = "DUP V" + std::to_string(rd) + arrs[q ? 1 : 0][esz] + ", " + transfer_register_name(rn, esz != 3);
             return true;
         }
-        if (op2 == 0b0011 && q) { // INS
+        if (op2 == 0b0011 && q) { // INS (general)
             text = "INS V" + std::to_string(rd) + "." + elem + "[" + std::to_string(idx) + "], " + transfer_register_name(rn, esz != 3);
             return true;
         }
@@ -2876,6 +3300,13 @@ std::string decode_disassembly(std::uint32_t instruction) {
         if (halfword != 0) {
             stream << ", LSL #" << (halfword * 16u);
         }
+        return stream.str();
+    }
+    if ((instruction & 0x1F000000u) == 0x10000000u) {
+        const bool is_page = (instruction & 0x80000000u) != 0;
+        const auto destination = instruction & 0x1Fu;
+        std::ostringstream stream;
+        stream << (is_page ? "ADRP " : "ADR ") << register_name(destination, false);
         return stream.str();
     }
     if ((instruction & kMovzMask) == kMovz64) {
@@ -2982,6 +3413,29 @@ std::string decode_disassembly(std::uint32_t instruction) {
                << (is64 ? "X" : "W") << source << ", "
                << (is64 ? "X" : "W") << shifted;
         if (amount != 0) stream << ", LSL #" << amount;
+        return stream.str();
+    }
+    if ((instruction & kAddSubCarryMask) == kAddSubCarry) {
+        const bool is64 = (instruction & 0x80000000u) != 0;
+        const bool subtract = (instruction & 0x40000000u) != 0;
+        const bool set_flags = (instruction & 0x20000000u) != 0;
+        const auto rm = (instruction >> 16u) & 0x1Fu;
+        const auto rn = (instruction >> 5u) & 0x1Fu;
+        const auto rd = instruction & 0x1Fu;
+        std::ostringstream stream;
+        if (subtract) {
+            stream << (set_flags ? "SBCS " : "SBC ");
+        } else {
+            stream << (set_flags ? "ADCS " : "ADC ");
+        }
+        if (rd == 31u) stream << (is64 ? "XZR" : "WZR");
+        else stream << (is64 ? "X" : "W") << rd;
+        stream << ", ";
+        if (rn == 31u) stream << (is64 ? "XZR" : "WZR");
+        else stream << (is64 ? "X" : "W") << rn;
+        stream << ", ";
+        if (rm == 31u) stream << (is64 ? "XZR" : "WZR");
+        else stream << (is64 ? "X" : "W") << rm;
         return stream.str();
     }
     if ((instruction & kConditionalBranchMask) == kConditionalBranch) {
@@ -3371,22 +3825,41 @@ std::string decode_disassembly(std::uint32_t instruction) {
     const bool pair_64 = pair_opcode == kStp64Off || pair_opcode == kLdp64Off
                          || pair_opcode == kStp64Pre || pair_opcode == kLdp64Pre
                          || pair_opcode == kStp64Post || pair_opcode == kLdp64Post;
+    const bool pair_simd_q = pair_opcode == kStpQOff || pair_opcode == kLdpQOff
+                          || pair_opcode == kStpQPre || pair_opcode == kLdpQPre
+                          || pair_opcode == kStpQPost || pair_opcode == kLdpQPost;
+    const bool pair_simd_d = pair_opcode == kStpDOff || pair_opcode == kLdpDOff
+                          || pair_opcode == kStpDPre || pair_opcode == kLdpDPre
+                          || pair_opcode == kStpDPost || pair_opcode == kLdpDPost;
+    const bool pair_simd_s = pair_opcode == kStpSOff || pair_opcode == kLdpSOff
+                          || pair_opcode == kStpSPre || pair_opcode == kLdpSPre
+                          || pair_opcode == kStpSPost || pair_opcode == kLdpSPost;
     const bool is_ldpsw = pair_opcode == kLdpswOff || pair_opcode == kLdpswPre
                           || pair_opcode == kLdpswPost;
-    if (pair_32 || pair_64 || is_ldpsw) {
+    if (pair_32 || pair_64 || pair_simd_q || pair_simd_d || pair_simd_s || is_ldpsw) {
         const bool is_load = is_ldpsw || ((instruction & (1u << 22u)) != 0);
         const auto target1 = instruction & 0x1Fu;
         const auto base = (instruction >> 5u) & 0x1Fu;
         const auto target2 = (instruction >> 10u) & 0x1Fu;
         const auto mode = (instruction >> 23u) & 0x7u;
+        const std::size_t scale = pair_simd_q ? 16u : (pair_64 || pair_simd_d ? 8u : 4u);
         const std::int64_t offset =
-            decode_simm7((instruction >> 15u) & 0x7Fu) * (pair_64 ? 8 : 4);
+            decode_simm7((instruction >> 15u) & 0x7Fu) * static_cast<std::int64_t>(scale);
         std::ostringstream stream;
         const char* mnemonic = is_ldpsw ? "LDPSW " : (is_load ? "LDP " : "STP ");
-        const bool reg_is32 = pair_32;
-        stream << mnemonic
-               << transfer_register_name(target1, reg_is32) << ", "
-               << transfer_register_name(target2, reg_is32) << ", [";
+        stream << mnemonic;
+        if (pair_simd_q) {
+            stream << "Q" << target1 << ", Q" << target2;
+        } else if (pair_simd_d) {
+            stream << "D" << target1 << ", D" << target2;
+        } else if (pair_simd_s) {
+            stream << "S" << target1 << ", S" << target2;
+        } else {
+            const bool reg_is32 = pair_32;
+            stream << transfer_register_name(target1, reg_is32) << ", "
+                   << transfer_register_name(target2, reg_is32);
+        }
+        stream << ", [";
         if (mode == 2u) {
             stream << register_name(base, true) << ", #" << offset << "]";
         } else if (mode == 3u) {
@@ -3530,6 +4003,56 @@ std::string decode_disassembly(std::uint32_t instruction) {
             stream << "RET X" << rn;
         }
         return stream.str();
+    }
+    if ((instruction & 0xFFFFFBFFu) == 0xD65F0BFFu) {
+        return ((instruction & (1u << 10)) == 0) ? "RETAA" : "RETAB";
+    }
+    if ((instruction & 0xFF9FF800u) == 0xD71F0800u) {
+        const bool link = (instruction & (1u << 21)) != 0;
+        const bool key_b = (instruction & (1u << 10)) != 0;
+        const auto rn = (instruction >> 5u) & 0x1Fu;
+        const auto rm = instruction & 0x1Fu;
+        std::ostringstream stream;
+        stream << (link ? (key_b ? "BLRAB X" : "BLRAA X") : (key_b ? "BRAB X" : "BRAA X")) << rn << ", ";
+        if (rm == 31u) stream << "SP"; else stream << "X" << rm;
+        return stream.str();
+    }
+    if ((instruction & 0xFFDFF81Fu) == 0xD61F081Fu) {
+        const bool link = (instruction & (1u << 21)) != 0;
+        const bool key_b = (instruction & (1u << 10)) != 0;
+        const auto rn = (instruction >> 5u) & 0x1Fu;
+        std::ostringstream stream;
+        stream << (link ? (key_b ? "BLRABZ X" : "BLRAAZ X") : (key_b ? "BRABZ X" : "BRAAZ X")) << rn;
+        return stream.str();
+    }
+    if ((instruction & 0xFFE0FC00u) == 0x9AC03000u) {
+        const auto rd = instruction & 0x1Fu;
+        const auto rn = (instruction >> 5u) & 0x1Fu;
+        const auto rm = (instruction >> 16u) & 0x1Fu;
+        std::ostringstream stream;
+        stream << "PACGA X" << rd << ", X" << rn << ", X" << rm;
+        return stream.str();
+    }
+    if ((instruction & 0xFFFF0000u) == 0xDAC10000u) {
+        const auto rd = instruction & 0x1Fu;
+        const auto rn = (instruction >> 5u) & 0x1Fu;
+        const auto subop = (instruction >> 10u) & 0x3Fu;
+        static const char* kPacNames[] = {
+            "PACIA", "PACIB", "PACDA", "PACDB",
+            "AUTIA", "AUTIB", "AUTDA", "AUTDB",
+            "PACIZA", "PACIZB", "PACDZA", "PACDZB",
+            "AUTIZA", "AUTIZB", "AUTDZA", "AUTDZB",
+            "XPACI", "XPACD"
+        };
+        if (subop < 18 && (subop < 8u || rn == 31u)) {
+            std::ostringstream stream;
+            stream << kPacNames[subop] << " X" << rd;
+            if (subop < 8) {
+                stream << ", ";
+                if (rn == 31u) stream << "SP"; else stream << "X" << rn;
+            }
+            return stream.str();
+        }
     }
     static constexpr const char* kConditionNames[] = {
         "EQ", "NE", "CS", "CC", "MI", "PL", "VS", "VC",
@@ -3739,6 +4262,7 @@ std::string decode_disassembly(std::uint32_t instruction) {
         case 0x09u: mnemonic = "LSRV"; break;
         case 0x0Au: mnemonic = "ASRV"; break;
         case 0x0Bu: mnemonic = "RORV"; break;
+        case 0x0Cu: mnemonic = is64 ? "PACGA" : nullptr; break;
         default: break;
         }
         if (mnemonic != nullptr) {
@@ -3835,6 +4359,22 @@ winios::GICv3& CPU::get_gic() noexcept {
 const winios::GICv3& CPU::get_gic() const noexcept {
     if (smp_cluster_) return smp_cluster_->get_gic();
     return gic_;
+}
+
+void CPU::attach_aic(std::shared_ptr<winios::device::AppleAIC> aic) noexcept {
+    aic_ = std::move(aic);
+}
+
+std::shared_ptr<winios::device::AppleAIC> CPU::get_aic() const noexcept {
+    return aic_;
+}
+
+void CPU::attach_device_bus(std::shared_ptr<winios::device::VirtualDeviceBus> bus) noexcept {
+    device_bus_ = std::move(bus);
+}
+
+std::shared_ptr<winios::device::VirtualDeviceBus> CPU::get_device_bus() const noexcept {
+    return device_bus_;
 }
 
 void CPU::set_core_id(std::size_t id) noexcept {
@@ -3988,6 +4528,9 @@ void CPU::reset() {
     daif_       = 0xFu; // all interrupts masked at reset
     il_         = false;
     pstate_ss_  = false;
+    pstate_ssbs_ = false;
+    pstate_pan_ = false;
+    pac_        = winios::cpu::Arm64ePointerAuth{};
     exception_taken_in_step_ = false;
     // Phase 40: EL2 reset
     spsr_el2_   = 0;
@@ -4019,6 +4562,9 @@ void CPU::reset() {
     is_started_ = false;
     is_stopped_ = false;
     timer_trace_state_ = CoreTimerTraceState{};
+    dmb_count_ = 0;
+    dsb_count_ = 0;
+    isb_count_ = 0;
 }
 void CPU::note_normal_store(std::uint64_t address, std::size_t width) noexcept {
     if (smp_cluster_) {
@@ -4027,17 +4573,27 @@ void CPU::note_normal_store(std::uint64_t address, std::size_t width) noexcept {
     if (!exclusive_monitor_.valid || width == 0) {
         return;
     }
-    const auto end_of = [](std::uint64_t start, std::size_t length) noexcept {
-        const std::uint64_t limit = std::numeric_limits<std::uint64_t>::max();
-        return static_cast<std::uint64_t>(length) > limit - start
-            ? limit
-            : start + static_cast<std::uint64_t>(length);
-    };
-    const std::uint64_t store_end = end_of(address, width);
-    const std::uint64_t monitor_end =
-        end_of(exclusive_monitor_.address, exclusive_monitor_.size);
-    if (address < monitor_end && exclusive_monitor_.address < store_end) {
-        exclusive_monitor_ = ExclusiveMonitor{};
+    if (reservation_granule_ > 0) {
+        const std::uint64_t mask = ~(static_cast<std::uint64_t>(reservation_granule_ - 1));
+        const std::uint64_t monitor_granule = exclusive_monitor_.address & mask;
+        const std::uint64_t store_start_granule = address & mask;
+        const std::uint64_t store_end_granule = (address + width - 1) & mask;
+        if (monitor_granule >= store_start_granule && monitor_granule <= store_end_granule) {
+            exclusive_monitor_ = ExclusiveMonitor{};
+        }
+    } else {
+        const auto end_of = [](std::uint64_t start, std::size_t length) noexcept {
+            const std::uint64_t limit = std::numeric_limits<std::uint64_t>::max();
+            return static_cast<std::uint64_t>(length) > limit - start
+                ? limit
+                : start + static_cast<std::uint64_t>(length);
+        };
+        const std::uint64_t store_end = end_of(address, width);
+        const std::uint64_t monitor_end =
+            end_of(exclusive_monitor_.address, exclusive_monitor_.size);
+        if (address < monitor_end && exclusive_monitor_.address < store_end) {
+            exclusive_monitor_ = ExclusiveMonitor{};
+        }
     }
 }
 void CPU::initialize_entry(std::uint64_t entry_address, const Memory& memory) {
@@ -4106,13 +4662,13 @@ void CPU::deliver_architectural_exception(const ArchitecturalException& exc) {
     if (smp_cluster_) {
         smp_cluster_->clear_exclusive_reservation(core_id_);
     }
-    const unsigned prev_el = current_el_;
+    const unsigned prev_el = static_cast<unsigned>(current_el_);
     const bool prev_spsel = sp_sel_;
     const std::uint8_t prev_daif = daif_;
     const std::uint64_t source_pc = exc.faulting_pc ? exc.faulting_pc : program_counter_;
 
     pmu_.on_event(winios::ARMV8_EVENT_EXC_TAKEN, static_cast<unsigned>(current_el_));
-    const std::uint32_t spsr = encode_spsr(nzcv_, daif_, current_el_, sp_sel_, il_, pstate_ss_);
+    const std::uint32_t spsr = encode_spsr(nzcv_, daif_, current_el_, sp_sel_, il_, pstate_ss_, pstate_ssbs_, pstate_pan_);
     const std::uint32_t vector_offset = compute_vector_offset(prev_el, exc.target_el, prev_spsel, exc.type);
 
     if (exc.target_el == 3) {
@@ -4153,6 +4709,10 @@ void CPU::deliver_architectural_exception(const ArchitecturalException& exc) {
     daif_ = 0xFu;
     il_ = false;
     pstate_ss_ = false;
+    pstate_ssbs_ = (exc.target_el == 1) && (((mmu_.get_sctlr_el1() >> 44u) & 0x1u) != 0u);
+    if (exc.target_el == 1 && ((mmu_.get_sctlr_el1() >> 23u) & 0x1u) == 0u) {
+        pstate_pan_ = true;
+    }
 
     if (exc.is_asynchronous()) {
         winios::sndl::hook_interrupt_delivery(
@@ -4202,7 +4762,7 @@ void CPU::raise_synchronous_exception(const SynchronousException& exception) {
     ArchitecturalException exc{};
     exc.type = ExceptionType::Synchronous;
     exc.ec = exception.ec;
-    exc.originating_el = current_el_;
+    exc.originating_el = static_cast<unsigned>(current_el_);
     exc.target_el = 1;
     const bool is_call = (exception.ec == ExceptionClass::SvcAArch64 ||
                           exception.ec == ExceptionClass::HvcAArch64 ||
@@ -4220,7 +4780,7 @@ void CPU::raise_el2_exception(const SynchronousException& exception, bool from_l
     ArchitecturalException exc{};
     exc.type = ExceptionType::Synchronous;
     exc.ec = exception.ec;
-    exc.originating_el = current_el_;
+    exc.originating_el = static_cast<unsigned>(current_el_);
     exc.target_el = 2;
     const bool is_call = (exception.ec == ExceptionClass::SvcAArch64 ||
                           exception.ec == ExceptionClass::HvcAArch64 ||
@@ -4240,7 +4800,7 @@ void CPU::raise_el3_exception(const SynchronousException& exception, bool from_l
     ArchitecturalException exc{};
     exc.type = ExceptionType::Synchronous;
     exc.ec = exception.ec;
-    exc.originating_el = current_el_;
+    exc.originating_el = static_cast<unsigned>(current_el_);
     exc.target_el = 3;
     const bool is_call = (exception.ec == ExceptionClass::SvcAArch64 ||
                           exception.ec == ExceptionClass::HvcAArch64 ||
@@ -4257,7 +4817,7 @@ void CPU::raise_el3_asynchronous_exception(bool is_fiq, bool from_lower_el, std:
     (void)from_lower_el;
     ArchitecturalException exc{};
     exc.type = is_fiq ? ExceptionType::FIQ : ExceptionType::IRQ;
-    exc.originating_el = current_el_;
+    exc.originating_el = static_cast<unsigned>(current_el_);
     exc.target_el = 3;
     exc.faulting_pc = program_counter_;
     exc.preferred_return = program_counter_;
@@ -4458,7 +5018,7 @@ bool CPU::check_pending_interrupts() {
 void CPU::raise_asynchronous_exception(bool is_fiq, std::uint32_t intid, bool is_virtual, std::uint8_t priority) {
     ArchitecturalException exc{};
     exc.type = is_fiq ? ExceptionType::FIQ : ExceptionType::IRQ;
-    exc.originating_el = current_el_;
+    exc.originating_el = static_cast<unsigned>(current_el_);
     exc.target_el = 1;
     exc.faulting_pc = program_counter_;
     exc.preferred_return = program_counter_;
@@ -4473,7 +5033,7 @@ void CPU::raise_el2_asynchronous_exception(bool is_fiq, bool from_lower_el, std:
     (void)from_lower_el;
     ArchitecturalException exc{};
     exc.type = is_fiq ? ExceptionType::FIQ : ExceptionType::IRQ;
-    exc.originating_el = current_el_;
+    exc.originating_el = static_cast<unsigned>(current_el_);
     exc.target_el = 2;
     exc.faulting_pc = program_counter_;
     exc.preferred_return = program_counter_;
@@ -5017,6 +5577,15 @@ void CPU::emit_timer_event_trace(winios::trace::TimerOp op,
     }
 }
 
+bool CPU::raise_pac_auth_trap_or_throw(std::uint64_t instruction_address, const char* context_label) {
+    if (architectural_exceptions_) {
+        const auto& syn = pac_.last_syndrome();
+        raise_synchronous_exception(make_pac_trap(instruction_address, syn.iss, syn.bad_pointer));
+        return true;
+    }
+    throw std::runtime_error(std::string(context_label) + pac_.last_syndrome().description);
+}
+
 void CPU::step(Memory& guest_memory) {
     if (is_halted_.load(std::memory_order_acquire)) {
         if (!smp_cluster_) {
@@ -5177,7 +5746,10 @@ void CPU::step(Memory& guest_memory) {
         ((instruction & kBranchRegisterMask) == kReturnRegister) ||
         ((instruction & kConditionalBranchMask) == kConditionalBranch) ||
         ((instruction & kConditionalBranchMask) == kCompareBranch) ||
-        ((instruction & kConditionalBranchMask) == kTestBranch);
+        ((instruction & kConditionalBranchMask) == kTestBranch) ||
+        ((instruction & 0xFFFFFBFFu) == 0xD65F0BFFu) || // RETAA / RETAB
+        ((instruction & 0xFF9FF800u) == 0xD71F0800u) || // BRAA / BRAB / BLRAA / BLRAB
+        ((instruction & 0xFFDFF81Fu) == 0xD61F081Fu);   // BRAAZ / BRABZ / BLRAAZ / BLRABZ
     // Phase 36: PSTATE.IL (set by an architecturally illegal ERET) turns the
     // next fetch into an Illegal Execution State exception. Instruction abort
     // and PC-alignment faults have priority, exactly as in the reference.
@@ -5268,6 +5840,28 @@ void CPU::step(Memory& guest_memory) {
         emit_trace();
         return;
     }
+    // PC-relative addressing: ADR and ADRP
+    if ((instruction & 0x1F000000u) == 0x10000000u) {
+        const bool is_page = (instruction & 0x80000000u) != 0;
+        const std::uint32_t destination = instruction & 0x1Fu;
+        const std::uint64_t immlo = (instruction >> 29u) & 0x3u;
+        const std::uint64_t immhi = (instruction >> 5u) & 0x7FFFFu;
+        std::int64_t imm = static_cast<std::int64_t>((immhi << 2u) | immlo);
+        if ((imm & (1LL << 20u)) != 0) {
+            imm |= ~((1LL << 21u) - 1);
+        }
+        std::uint64_t result_val = 0;
+        if (is_page) {
+            imm <<= 12u;
+            result_val = (instruction_address & ~0xFFFULL) + static_cast<std::uint64_t>(imm);
+        } else {
+            result_val = instruction_address + static_cast<std::uint64_t>(imm);
+        }
+        write_width_result(*this, destination, result_val, true, false);
+        program_counter_ = checked_add_address(instruction_address, 4u, "Instruction PC increment");
+        emit_trace();
+        return;
+    }
     if ((instruction & kAddSubImmediateMask) == kAddImmediate) {
         const bool is64 = (instruction & 0x80000000u) != 0;
         const bool subtract = (instruction & 0x40000000u) != 0;
@@ -5318,6 +5912,58 @@ void CPU::step(Memory& guest_memory) {
             nzcv_ = arithmetic_flags(left, right, result, subtract, is64);
         }
         write_width_result(*this, destination, result, is64, false);
+        program_counter_ = checked_add_address(instruction_address, 4u,
+                                                "Instruction PC increment");
+        emit_trace();
+        return;
+    }
+    if ((instruction & kAddSubExtendedRegisterMask) == kAddSubExtendedRegister) {
+        const bool is64 = (instruction & 0x80000000u) != 0;
+        const bool subtract = (instruction & 0x40000000u) != 0;
+        const bool set_flags = (instruction & 0x20000000u) != 0;
+        const std::uint32_t destination = instruction & 0x1Fu;
+        const std::uint32_t source = (instruction >> 5u) & 0x1Fu;
+        const std::uint32_t imm3 = (instruction >> 10u) & 0x7u;
+        const std::uint32_t option = (instruction >> 13u) & 0x7u;
+        const std::uint32_t rm = (instruction >> 16u) & 0x1Fu;
+        if (imm3 > 4u) {
+            throw std::runtime_error("Unsupported ADD/SUB extended register shift amount");
+        }
+        const std::uint64_t rm_val = read_width_operand(*this, rm, (option & 3u) == 3u, false);
+        std::uint64_t right = extend_register_offset(rm_val, option, imm3);
+        if (!is64) right &= 0xFFFFFFFFull;
+        const std::uint64_t left = read_width_operand(*this, source, is64, true);
+        const std::uint64_t result = subtract ? left - right : left + right;
+        if (set_flags) {
+            nzcv_ = arithmetic_flags(left, right, result, subtract, is64);
+        }
+        write_width_result(*this, destination, result, is64, !set_flags);
+        program_counter_ = checked_add_address(instruction_address, 4u,
+                                                "Instruction PC increment");
+        emit_trace();
+        return;
+    }
+    if ((instruction & kAddSubCarryMask) == kAddSubCarry) {
+        const bool is64 = (instruction & 0x80000000u) != 0;
+        const bool subtract = (instruction & 0x40000000u) != 0;
+        const bool set_flags = (instruction & 0x20000000u) != 0;
+        const std::uint32_t rm = (instruction >> 16u) & 0x1Fu;
+        const std::uint32_t rn = (instruction >> 5u) & 0x1Fu;
+        const std::uint32_t rd = instruction & 0x1Fu;
+
+        const std::uint64_t mask = width_mask(is64);
+        const std::uint64_t left = read_width_operand(*this, rn, is64, false) & mask;
+        const std::uint64_t right_raw = read_width_operand(*this, rm, is64, false) & mask;
+        const std::uint64_t op2 = subtract ? ((~right_raw) & mask) : right_raw;
+        const std::uint64_t carry_in = (nzcv_ & kCarry) ? 1u : 0u;
+
+        const std::uint64_t sum1 = (left + op2) & mask;
+        const std::uint64_t result = (sum1 + carry_in) & mask;
+
+        if (set_flags) {
+            nzcv_ = arithmetic_with_carry_flags(left, op2, sum1, result, is64);
+        }
+        write_width_result(*this, rd, result, is64, false);
         program_counter_ = checked_add_address(instruction_address, 4u,
                                                 "Instruction PC increment");
         emit_trace();
@@ -5390,7 +6036,8 @@ void CPU::step(Memory& guest_memory) {
                 nzcv_ |= kZero;
             }
         }
-        write_width_result(*this, rd, result, is64, false);
+        // ARM DDI 0487 C6.2.11: Rd=31 is SP/WSP for AND/ORR/EOR immediate (opc != 3), XZR/WZR for ANDS (opc == 3).
+        write_width_result(*this, rd, result, is64, opc != 3u);
         program_counter_ = checked_add_address(instruction_address, 4u,
                                                 "Instruction PC increment");
         emit_trace();
@@ -5522,6 +6169,11 @@ void CPU::step(Memory& guest_memory) {
             const std::uint64_t rm_val = read_width_operand(*this, rm, is64, false);
             const std::uint32_t amount = static_cast<std::uint32_t>(rm_val & (is64 ? 0x3Fu : 0x1Fu));
             result = shift_register_value(rn_val, is64, shift_type, amount);
+        } else if (opcode == 0x0Cu && is64) {
+            // PACGA: Pointer Authentication Code, Generic key
+            const std::uint64_t val1 = (rn == 31u) ? get_stack_pointer() : read_register(rn);
+            const std::uint64_t val2 = (rm == 31u) ? get_stack_pointer() : read_register(rm);
+            result = pac_.compute_generic_tag(val1, val2);
         } else {
             throw std::runtime_error("Unsupported AArch64 instruction encoding");
         }
@@ -6092,12 +6744,14 @@ void CPU::step(Memory& guest_memory) {
             const std::uint64_t address =
                 read_stack_pointer_operand(*this, base);
             const std::size_t memory_address = pc_as_memory_offset(address);
-            // Phase 36: exclusive accesses follow the reference's alignment
-            // rule, and the reference reports their alignment faults with
-            // WnR = 1 even for the load form.
+            // Phase 36 / ARM DDI 0487 B2.9: exclusive accesses require natural
+            // alignment even when MMU is ON with SCTLR_EL1.A == 0, and report
+            // alignment faults with WnR = 1 even for the load form.
             memory.check_access(address, static_cast<unsigned>(width),
-                                AccessType::Write);
-            require_memory_range(memory, memory_address, width);
+                                AccessType::Write, architectural_exceptions_);
+            if (!architectural_exceptions_) {
+                require_memory_range(memory, memory_address, width);
+            }
             // Phase 43: a single-register exclusive load/store is serialized
             // against every other guest store so the load value, reservation
             // registration and compare-and-swap form one atomic step.
@@ -6113,6 +6767,10 @@ void CPU::step(Memory& guest_memory) {
                     ExclusiveMonitor{true, address, width, value, 0};
                 if (smp_cluster_) {
                     smp_cluster_->register_exclusive_reservation(core_id_, address, width);
+                }
+                if (memory_order_model_) {
+                    memory_order_model_->record_read(core_id_, address, width, value,
+                        ordered ? winios::MemoryAccessType::AcquireRead : winios::MemoryAccessType::ExclusiveRead);
                 }
                 write_zero_register_result(*this, target, value);
             } else {
@@ -6138,6 +6796,10 @@ void CPU::step(Memory& guest_memory) {
                     write_access_value(memory, memory_address,
                                        exclusive_size_field, value);
                     note_normal_store(address, width);
+                    if (memory_order_model_) {
+                        memory_order_model_->record_write(core_id_, address, width, value,
+                            ordered ? winios::MemoryAccessType::ReleaseWrite : winios::MemoryAccessType::ExclusiveWrite);
+                    }
                     write_zero_register_result(*this, status, 0);
                 } else {
                     write_zero_register_result(*this, status, 1);
@@ -6182,7 +6844,9 @@ void CPU::step(Memory& guest_memory) {
                     address + 8u, static_cast<unsigned>(pair_width),
                     load ? AccessType::Read : AccessType::Write);
             }
-            require_memory_range(memory, memory_address, pair_width);
+            if (!architectural_exceptions_) {
+                require_memory_range(memory, memory_address, pair_width);
+            }
             const std::size_t second_address = memory_address + element_width;
             // Phase 43: exclusive pairs are serialized as one atomic step.
             auto store_guard = lock_store_serialization();
@@ -6273,8 +6937,11 @@ void CPU::step(Memory& guest_memory) {
             }
             const std::size_t memory_address = pc_as_memory_offset(address);
             memory.check_access(address, static_cast<unsigned>(width),
-                                load ? AccessType::Read : AccessType::Write);
-            require_memory_range(memory, memory_address, width);
+                                load ? AccessType::Read : AccessType::Write,
+                                architectural_exceptions_);
+            if (!architectural_exceptions_) {
+                require_memory_range(memory, memory_address, width);
+            }
             // Phase 43: ordered load/store (LDAR/STLR) serialized with the
             // store stream.
             auto store_guard = lock_store_serialization();
@@ -6298,17 +6965,87 @@ void CPU::step(Memory& guest_memory) {
         }
         throw std::runtime_error("Unsupported AArch64 instruction encoding");
     }
+    if ((instruction & 0x3FFFFC00u) == 0x38BFC000u) {
+        const std::uint32_t rcpc_size = (instruction >> 30u) & 0x3u;
+        const std::uint32_t base = (instruction >> 5u) & 0x1Fu;
+        const std::uint32_t target = instruction & 0x1Fu;
+        const std::size_t width = access_width_bytes(rcpc_size);
+        const std::uint64_t address = read_stack_pointer_operand(*this, base);
+        const std::size_t memory_address = pc_as_memory_offset(address);
+        memory.check_access(address, static_cast<unsigned>(width),
+                            AccessType::Read, architectural_exceptions_);
+        if (!architectural_exceptions_) {
+            require_memory_range(memory, memory_address, width);
+        }
+        auto store_guard = lock_store_serialization();
+        const std::uint64_t value = read_access_value(memory, memory_address, rcpc_size);
+        std::atomic_thread_fence(std::memory_order_acquire);
+        write_zero_register_result(*this, target, value);
+        program_counter_ = checked_add_address(
+            instruction_address, 4u, "Instruction PC increment");
+        emit_trace();
+        return;
+    }
+    if ((instruction & 0x3F200C00u) == 0x19000000u) {
+        const std::uint32_t rcpc_size = (instruction >> 30u) & 0x3u;
+        const std::uint32_t opc = (instruction >> 22u) & 0x3u;
+        const std::int32_t imm9 = static_cast<std::int32_t>((instruction >> 12u) & 0x1FFu) << 23 >> 23;
+        const std::uint32_t base = (instruction >> 5u) & 0x1Fu;
+        const std::uint32_t target = instruction & 0x1Fu;
+        if ((opc == 2u && rcpc_size == 3u) || (opc == 3u && rcpc_size >= 2u)) {
+            throw std::runtime_error("Unsupported AArch64 instruction encoding");
+        }
+        const bool is_load = (opc != 0u);
+        const std::size_t width = access_width_bytes(rcpc_size);
+        const std::uint64_t base_val = read_stack_pointer_operand(*this, base);
+        const std::uint64_t address = checked_add_address(base_val, static_cast<std::int64_t>(imm9), "STLUR/LDAPUR address");
+        const std::size_t memory_address = pc_as_memory_offset(address);
+        memory.check_access(address, static_cast<unsigned>(width),
+                            is_load ? AccessType::Read : AccessType::Write,
+                            architectural_exceptions_);
+        if (!architectural_exceptions_) {
+            require_memory_range(memory, memory_address, width);
+        }
+        auto store_guard = lock_store_serialization();
+        if (is_load) {
+            std::uint64_t value = read_access_value(memory, memory_address, rcpc_size);
+            if (opc >= 2u) {
+                const unsigned bits = static_cast<unsigned>(width * 8u);
+                const std::uint64_t sign_bit = 1ULL << (bits - 1u);
+                if ((value & sign_bit) != 0ULL) {
+                    value |= ~((1ULL << bits) - 1ULL);
+                }
+                if (opc == 3u) {
+                    value &= 0xFFFFFFFFULL;
+                }
+            }
+            std::atomic_thread_fence(std::memory_order_acquire);
+            write_zero_register_result(*this, target, value);
+        } else {
+            const std::uint64_t value =
+                read_zero_register_operand(*this, target) & access_value_mask(rcpc_size);
+            std::atomic_thread_fence(std::memory_order_release);
+            write_access_value(memory, memory_address, rcpc_size, value);
+            note_normal_store(address, width);
+        }
+        program_counter_ = checked_add_address(instruction_address, 4u, "Instruction PC increment");
+        emit_trace();
+        return;
+    }
     if ((instruction & kLseCasMask) == kLseCasPattern) {
         const std::uint32_t expected = (instruction >> 16u) & 0x1Fu;
         const std::uint32_t base = (instruction >> 5u) & 0x1Fu;
         const std::uint32_t desired = instruction & 0x1Fu;
-        const bool acquire = (instruction & (1u << 23u)) != 0;
-        const bool release = (instruction & (1u << 22u)) != 0;
+        const bool acquire = (instruction & (1u << 22u)) != 0;
+        const bool release = (instruction & (1u << 15u)) != 0;
         const std::size_t width = access_width_bytes(exclusive_size_field);
         const std::uint64_t address = read_stack_pointer_operand(*this, base);
         const std::size_t memory_address = pc_as_memory_offset(address);
-        memory.check_access(address, static_cast<unsigned>(width), AccessType::Write);
-        require_memory_range(memory, memory_address, width);
+        memory.check_access(address, static_cast<unsigned>(width),
+                            AccessType::Write, architectural_exceptions_);
+        if (!architectural_exceptions_) {
+            require_memory_range(memory, memory_address, width);
+        }
         auto store_guard = lock_store_serialization();
         const std::uint64_t mask = access_value_mask(exclusive_size_field);
         const std::uint64_t old_value =
@@ -6323,9 +7060,17 @@ void CPU::step(Memory& guest_memory) {
                 read_zero_register_operand(*this, desired) & mask;
             write_access_value(memory, memory_address, exclusive_size_field, desired_value);
             note_normal_store(address, width);
+            if (memory_order_model_) {
+                memory_order_model_->record_write(core_id_, address, width, desired_value,
+                    release ? winios::MemoryAccessType::ReleaseWrite : winios::MemoryAccessType::NormalWrite);
+            }
         }
         if (acquire) {
             std::atomic_thread_fence(std::memory_order_acquire);
+        }
+        if (memory_order_model_) {
+            memory_order_model_->record_read(core_id_, address, width, old_value,
+                acquire ? winios::MemoryAccessType::AcquireRead : winios::MemoryAccessType::NormalRead);
         }
         write_zero_register_result(*this, expected, old_value);
         program_counter_ = checked_add_address(
@@ -6346,11 +7091,13 @@ void CPU::step(Memory& guest_memory) {
         const std::size_t width = access_width_bytes(exclusive_size_field);
         const std::uint64_t address = read_stack_pointer_operand(*this, base);
         const std::size_t memory_address = pc_as_memory_offset(address);
-        // Phase 36: LSE atomics are read-modify-write, so the reference reports
-        // alignment faults with WnR = 1.
+        // Phase 36 / ARM DDI 0487 B2.9: LSE atomics are read-modify-write and
+        // always require natural alignment in architectural mode.
         memory.check_access(address, static_cast<unsigned>(width),
-                            AccessType::Write);
-        require_memory_range(memory, memory_address, width);
+                            AccessType::Write, architectural_exceptions_);
+        if (!architectural_exceptions_) {
+            require_memory_range(memory, memory_address, width);
+        }
         // Phase 43: LSE read-modify-write atomics execute as one serialized
         // step with respect to every other guest store.
         auto store_guard = lock_store_serialization();
@@ -6404,6 +7151,12 @@ void CPU::step(Memory& guest_memory) {
         write_access_value(memory, memory_address, exclusive_size_field,
                            new_value);
         note_normal_store(address, width);
+        if (memory_order_model_) {
+            memory_order_model_->record_read(core_id_, address, width, old_value,
+                acquire ? winios::MemoryAccessType::AcquireRead : winios::MemoryAccessType::NormalRead);
+            memory_order_model_->record_write(core_id_, address, width, new_value,
+                release ? winios::MemoryAccessType::ReleaseWrite : winios::MemoryAccessType::NormalWrite);
+        }
         if (acquire) {
             std::atomic_thread_fence(std::memory_order_acquire);
         }
@@ -6420,16 +7173,25 @@ void CPU::step(Memory& guest_memory) {
     const bool pair_64 = pair_opcode == kStp64Off || pair_opcode == kLdp64Off
                          || pair_opcode == kStp64Pre || pair_opcode == kLdp64Pre
                          || pair_opcode == kStp64Post || pair_opcode == kLdp64Post;
+    const bool pair_simd_q = pair_opcode == kStpQOff || pair_opcode == kLdpQOff
+                          || pair_opcode == kStpQPre || pair_opcode == kLdpQPre
+                          || pair_opcode == kStpQPost || pair_opcode == kLdpQPost;
+    const bool pair_simd_d = pair_opcode == kStpDOff || pair_opcode == kLdpDOff
+                          || pair_opcode == kStpDPre || pair_opcode == kLdpDPre
+                          || pair_opcode == kStpDPost || pair_opcode == kLdpDPost;
+    const bool pair_simd_s = pair_opcode == kStpSOff || pair_opcode == kLdpSOff
+                          || pair_opcode == kStpSPre || pair_opcode == kLdpSPre
+                          || pair_opcode == kStpSPost || pair_opcode == kLdpSPost;
     const bool is_ldpsw = pair_opcode == kLdpswOff || pair_opcode == kLdpswPre
                           || pair_opcode == kLdpswPost;
-    if (pair_32 || pair_64 || is_ldpsw) {
+    if (pair_32 || pair_64 || pair_simd_q || pair_simd_d || pair_simd_s || is_ldpsw) {
         const bool load = is_ldpsw || ((instruction & (1u << 22u)) != 0);
         const bool is32 = pair_32;
         const std::uint32_t target1 = instruction & 0x1Fu;
         const std::uint32_t base = (instruction >> 5u) & 0x1Fu;
         const std::uint32_t target2 = (instruction >> 10u) & 0x1Fu;
         const std::uint32_t mode = (instruction >> 23u) & 0x7u;
-        const std::size_t scale = (pair_64 ? 8u : 4u);
+        const std::size_t scale = pair_simd_q ? 16u : ((pair_64 || pair_simd_d) ? 8u : 4u);
         const std::int64_t offset =
             decode_simm7((instruction >> 15u) & 0x7Fu) * static_cast<std::int64_t>(scale);
         const std::uint64_t base_value = read_stack_pointer_operand(*this, base);
@@ -6455,8 +7217,6 @@ void CPU::step(Memory& guest_memory) {
         const std::size_t mem_offset2 = pc_as_memory_offset(ea2);
         // Fault atomicity: check memory bounds for the entire 2*scale byte range before
         // modifying any architectural registers or writing any bytes to memory.
-        // Phase 36: each element must be naturally aligned; both checks happen
-        // before any store so a faulting second element cannot commit the first.
         memory.check_access(ea, static_cast<unsigned>(scale),
                             load ? AccessType::Read : AccessType::Write);
         memory.check_access(ea2, static_cast<unsigned>(scale),
@@ -6465,7 +7225,8 @@ void CPU::step(Memory& guest_memory) {
             memory.check_watchpoint(ea, static_cast<unsigned>(scale), AccessType::Write);
             memory.check_watchpoint(ea2, static_cast<unsigned>(scale), AccessType::Write);
         }
-        if (mem_offset1 > memory.size() || (scale * 2u) > memory.size() - mem_offset1) {
+        if (!architectural_exceptions_ &&
+            (mem_offset1 > memory.size() || (scale * 2u) > memory.size() - mem_offset1)) {
             std::ostringstream message;
             message << "Memory access out of range: offset " << mem_offset1
                     << ", width " << (scale * 2u)
@@ -6473,28 +7234,55 @@ void CPU::step(Memory& guest_memory) {
             throw std::out_of_range(message.str());
         }
         if (load) {
-            // Read both elements into temporaries before updating registers
-            std::uint64_t val1 = 0;
-            std::uint64_t val2 = 0;
-            if (is_ldpsw) {
-                const std::int32_t sval1 = static_cast<std::int32_t>(memory.read_u32(mem_offset1));
-                const std::int32_t sval2 = static_cast<std::int32_t>(memory.read_u32(mem_offset2));
-                val1 = static_cast<std::uint64_t>(static_cast<std::int64_t>(sval1));
-                val2 = static_cast<std::uint64_t>(static_cast<std::int64_t>(sval2));
-            } else if (is32) {
-                val1 = memory.read_u32(mem_offset1);
-                val2 = memory.read_u32(mem_offset2);
+            if (pair_simd_q) {
+                const VectorRegister v1{memory.read_u64(mem_offset1), memory.read_u64(mem_offset1 + 8)};
+                const VectorRegister v2{memory.read_u64(mem_offset2), memory.read_u64(mem_offset2 + 8)};
+                write_vector_register(target1, v1);
+                write_vector_register(target2, v2);
+            } else if (pair_simd_d) {
+                write_d_register(target1, memory.read_u64(mem_offset1));
+                write_d_register(target2, memory.read_u64(mem_offset2));
+            } else if (pair_simd_s) {
+                write_s_register(target1, memory.read_u32(mem_offset1));
+                write_s_register(target2, memory.read_u32(mem_offset2));
             } else {
-                val1 = memory.read_u64(mem_offset1);
-                val2 = memory.read_u64(mem_offset2);
+                // Read both elements into temporaries before updating registers
+                std::uint64_t val1 = 0;
+                std::uint64_t val2 = 0;
+                if (is_ldpsw) {
+                    const std::int32_t sval1 = static_cast<std::int32_t>(memory.read_u32(mem_offset1));
+                    const std::int32_t sval2 = static_cast<std::int32_t>(memory.read_u32(mem_offset2));
+                    val1 = static_cast<std::uint64_t>(static_cast<std::int64_t>(sval1));
+                    val2 = static_cast<std::uint64_t>(static_cast<std::int64_t>(sval2));
+                } else if (is32) {
+                    val1 = memory.read_u32(mem_offset1);
+                    val2 = memory.read_u32(mem_offset2);
+                } else {
+                    val1 = memory.read_u64(mem_offset1);
+                    val2 = memory.read_u64(mem_offset2);
+                }
+                write_zero_register_result(*this, target1, val1);
+                write_zero_register_result(*this, target2, val2);
             }
-            // Transfer register writes: Rt then Rt2. Register 31 is WZR/XZR (discarded).
-            // When Rt == Rt2, Rt2 is written second so Rt receives val2 (deterministic policy).
-            write_zero_register_result(*this, target1, val1);
-            write_zero_register_result(*this, target2, val2);
         } else {
-            // Store: read transfer registers (register 31 is WZR/XZR -> 0)
-            if (is32) {
+            // Store: read transfer registers
+            if (pair_simd_q) {
+                const VectorRegister v1 = read_vector_register(target1);
+                const VectorRegister v2 = read_vector_register(target2);
+                memory.write_u64(mem_offset1, v1.low);
+                memory.write_u64(mem_offset1 + 8, v1.high);
+                memory.write_u64(mem_offset2, v2.low);
+                memory.write_u64(mem_offset2 + 8, v2.high);
+                note_normal_store(mem_offset1, 32);
+            } else if (pair_simd_d) {
+                memory.write_u64(mem_offset1, read_d_register(target1));
+                memory.write_u64(mem_offset2, read_d_register(target2));
+                note_normal_store(mem_offset1, 16);
+            } else if (pair_simd_s) {
+                memory.write_u32(mem_offset1, read_s_register(target1));
+                memory.write_u32(mem_offset2, read_s_register(target2));
+                note_normal_store(mem_offset1, 8);
+            } else if (is32) {
                 const std::uint32_t val1 = static_cast<std::uint32_t>(read_zero_register_operand(*this, target1));
                 const std::uint32_t val2 = static_cast<std::uint32_t>(read_zero_register_operand(*this, target2));
                 memory.write_u32(mem_offset1, val1);
@@ -6915,6 +7703,111 @@ void CPU::step(Memory& guest_memory) {
         emit_trace(true, true, target);
         return;
     }
+    // ARM64e Pointer Authentication Returns: RETAA / RETAB
+    if ((instruction & 0xFFFFFBFFu) == 0xD65F0BFFu) {
+        const bool is_key_b = (instruction & (1u << 10)) != 0;
+        const std::uint64_t lr = read_register(30);
+        const std::uint64_t sp = get_stack_pointer();
+        std::uint64_t target = 0;
+        const bool ok = is_key_b ? pac_.execute_retab(lr, sp, target, instruction_address)
+                                 : pac_.execute_retaa(lr, sp, target, instruction_address);
+        if (!ok && raise_pac_auth_trap_or_throw(instruction_address, "PAC failure on RET: ")) {
+            return;
+        }
+        if (!architectural_exceptions_ && (target & 0x3u) != 0) {
+            throw std::runtime_error("Misaligned branch target address: " + hex_word64(target));
+        }
+        program_counter_ = target;
+        emit_trace(true, true, target);
+        return;
+    }
+    // ARM64e Pointer Authentication Branches: BRAA / BRAB / BLRAA / BLRAB / BRAAZ / BRABZ / BLRAAZ / BLRABZ
+    if ((instruction & 0xFF9FF800u) == 0xD71F0800u || (instruction & 0xFFDFF81Fu) == 0xD61F081Fu) {
+        const bool is_zero_mod = ((instruction & 0xFFDFF81Fu) == 0xD61F081Fu);
+        const bool is_link = (instruction & (1u << 21)) != 0;
+        const bool is_key_b = (instruction & (1u << 10)) != 0;
+        const std::uint32_t rn = (instruction >> 5u) & 0x1Fu;
+        const std::uint32_t rm = instruction & 0x1Fu;
+        const std::uint64_t ptr = (rn == 31u) ? 0ULL : read_register(rn);
+        const std::uint64_t mod = is_zero_mod ? 0ULL : ((rm == 31u) ? get_stack_pointer() : read_register(rm));
+        std::uint64_t target = 0;
+        bool ok = false;
+        if (is_link) {
+            std::uint64_t lr_val = 0;
+            ok = is_key_b ? pac_.execute_blrab(ptr, mod, lr_val, target, instruction_address)
+                          : pac_.execute_blraa(ptr, mod, lr_val, target, instruction_address);
+            if (ok) {
+                write_register(30, lr_val);
+            }
+        } else {
+            ok = is_key_b ? pac_.execute_brab(ptr, mod, target, instruction_address)
+                          : pac_.execute_braa(ptr, mod, target, instruction_address);
+        }
+        if (!ok && raise_pac_auth_trap_or_throw(instruction_address, "PAC failure on BR/BLR: ")) {
+            return;
+        }
+        if (!architectural_exceptions_ && (target & 0x3u) != 0) {
+            throw std::runtime_error("Misaligned branch target address: " + hex_word64(target));
+        }
+        program_counter_ = target;
+        emit_trace(true, true, target);
+        return;
+    }
+    // ARM64e Pointer Authentication: Data processing 1 source
+    // PACIA, PACIB, PACDA, PACDB, AUTIA, AUTIB, AUTDA, AUTDB,
+    // PACIZA, PACIZB, PACDZA, PACDZB, AUTIZA, AUTIZB, AUTDZA, AUTDZB, XPACI, XPACD
+    if ((instruction & 0xFFFF0000u) == 0xDAC10000u) {
+        const std::uint32_t rd = instruction & 0x1Fu;
+        const std::uint32_t rn = (instruction >> 5u) & 0x1Fu;
+        const std::uint32_t subop = (instruction >> 10u) & 0x3Fu;
+        if (subop >= 8u && subop <= 17u && rn != 31u) {
+            if (architectural_exceptions_) {
+                raise_synchronous_exception(make_undefined_instruction(instruction_address));
+                return;
+            }
+            throw std::runtime_error("Unallocated PAC zero-modifier/strip instruction with non-31 Rn");
+        }
+        std::uint64_t ptr = (rd == 31u) ? 0ULL : read_register(rd);
+        const std::uint64_t mod = (rn == 31u) ? get_stack_pointer() : read_register(rn);
+        bool ok = true;
+        switch (subop) {
+            case 0:  ok = pac_.execute_pacia(ptr, mod); break;
+            case 1:  ok = pac_.execute_pacib(ptr, mod); break;
+            case 2:  ok = pac_.execute_pacda(ptr, mod); break;
+            case 3:  ok = pac_.execute_pacdb(ptr, mod); break;
+            case 4:  ok = pac_.execute_autia(ptr, mod, instruction_address); break;
+            case 5:  ok = pac_.execute_autib(ptr, mod, instruction_address); break;
+            case 6:  ok = pac_.execute_autda(ptr, mod, instruction_address); break;
+            case 7:  ok = pac_.execute_autdb(ptr, mod, instruction_address); break;
+            case 8:  ok = pac_.execute_paciza(ptr); break;
+            case 9:  ok = pac_.execute_pacizb(ptr); break;
+            case 10: ok = pac_.execute_pacdza(ptr); break;
+            case 11: ok = pac_.execute_pacdzb(ptr); break;
+            case 12: ok = pac_.execute_autiza(ptr, instruction_address); break;
+            case 13: ok = pac_.execute_autizb(ptr, instruction_address); break;
+            case 14: ok = pac_.execute_autdza(ptr, instruction_address); break;
+            case 15: ok = pac_.execute_autdzb(ptr, instruction_address); break;
+            case 16: ok = pac_.execute_xpaci(ptr); break;
+            case 17: ok = pac_.execute_xpacd(ptr); break;
+            default:
+                if (architectural_exceptions_) {
+                    raise_synchronous_exception(make_undefined_instruction(instruction_address));
+                    return;
+                }
+                throw std::runtime_error("Unallocated PAC data processing sub-opcode: " + std::to_string(subop));
+        }
+        if (!ok && pac_.get_fault_mode() == winios::cpu::PacFaultMode::TrapException) {
+            if (raise_pac_auth_trap_or_throw(instruction_address, "PAC authentication failure: ")) {
+                return;
+            }
+        }
+        if (rd != 31u) {
+            write_register(rd, ptr);
+        }
+        program_counter_ = checked_add_address(instruction_address, 4u, "Instruction PC increment");
+        emit_trace();
+        return;
+    }
     if ((instruction & kBranchImmediateMask) == kBranch) {
         const bool link = (instruction & 0x80000000u) != 0;
         const std::uint32_t encoded_offset = instruction & 0x03FFFFFFu;
@@ -7076,7 +7969,8 @@ void CPU::step(Memory& guest_memory) {
                 } else if (access_bytes == 8) {
                     write_d_register(rt, memory.read_u64(mem_offset));
                 } else if (access_bytes == 16) {
-                    if (mem_offset + 16 > memory.size() || mem_offset + 16 < mem_offset) {
+                    if (!architectural_exceptions_ &&
+                        (mem_offset + 16 > memory.size() || mem_offset + 16 < mem_offset)) {
                         throw std::out_of_range("Memory access out of range");
                     }
                     // Phase 44: a 128-bit SIMD/FP load is single-copy atomic
@@ -7102,7 +7996,8 @@ void CPU::step(Memory& guest_memory) {
                     memory.write_u64(mem_offset, read_d_register(rt));
                     note_normal_store(mem_offset, 8);
                 } else if (access_bytes == 16) {
-                    if (mem_offset + 16 > memory.size() || mem_offset + 16 < mem_offset) {
+                    if (!architectural_exceptions_ &&
+                        (mem_offset + 16 > memory.size() || mem_offset + 16 < mem_offset)) {
                         throw std::out_of_range("Memory access out of range");
                     }
                     memory.check_watchpoint(target_address, 16u, AccessType::Write);
@@ -7350,6 +8245,29 @@ void CPU::step(Memory& guest_memory) {
         return;
     }
 
+    // Floating-point Conditional Select (FCSEL)
+    if ((instruction & 0xFF200C00u) == 0x1E200C00u) {
+        const std::uint32_t ftype = (instruction >> 22u) & 0x3u;
+        const std::uint32_t rm = (instruction >> 16u) & 0x1Fu;
+        const std::uint32_t cond = (instruction >> 12u) & 0xFu;
+        const std::uint32_t rn = (instruction >> 5u) & 0x1Fu;
+        const std::uint32_t rd = instruction & 0x1Fu;
+        const bool pass = condition_holds(cond, nzcv_);
+        const std::uint32_t src = pass ? rn : rm;
+
+        if (ftype == 0) { // Single precision
+            write_s_register(rd, read_s_register(src));
+        } else if (ftype == 1) { // Double precision
+            write_d_register(rd, read_d_register(src));
+        } else {
+            throw std::runtime_error("Unsupported FCSEL ftype");
+        }
+        program_counter_ = checked_add_address(
+            instruction_address, 4u, "Instruction PC increment");
+        emit_trace();
+        return;
+    }
+
     // Phase 35: ERET — exception return.
     // Restores PC from ELR_EL1 and PSTATE from SPSR_EL1.
     // Phase 35 + Phase 40: ERET
@@ -7362,7 +8280,7 @@ void CPU::step(Memory& guest_memory) {
             }
             throw std::runtime_error("Privilege violation: ERET at EL0");
         }
-        const unsigned prev_el = current_el_;
+        const unsigned prev_el = static_cast<unsigned>(current_el_);
         const bool prev_spsel = sp_sel_;
         const std::uint8_t prev_daif = daif_;
         const std::uint32_t spsr = (current_el_ == 3) ? spsr_el3_ : ((current_el_ == 2) ? spsr_el2_ : spsr_el1_);
@@ -7380,11 +8298,13 @@ void CPU::step(Memory& guest_memory) {
                 daif_       = static_cast<std::uint8_t>((spsr >>  6u) & 0xFu);
                 il_         = true;
                 pstate_ss_  = ((spsr >> 21u) & 0x1u) != 0u;
+                pstate_ssbs_ = ((spsr >> 12u) & 0x1u) != 0u;
+                pstate_pan_ = ((spsr >> 22u) & 0x1u) != 0u;
                 program_counter_ = new_pc;
-                emit_trace(false, false, 0, true, new_pc, spsr, current_el_);
+                emit_trace(false, false, 0, true, new_pc, spsr, static_cast<unsigned>(current_el_));
                 if (!is_halted_.load(std::memory_order_acquire)) {
                     if (trace_manager_ && trace_manager_->should_trace(winios::trace::TraceEventType::ContextChanged, static_cast<std::uint16_t>(core_id_))) {
-                        emit_context_changed_trace(instruction_address, new_pc, prev_el, current_el_, prev_spsel, sp_sel_,
+                        emit_context_changed_trace(instruction_address, new_pc, prev_el, static_cast<unsigned>(current_el_), prev_spsel, sp_sel_,
                                                    winios::trace::ContextChangeReason::ExceptionReturn, prev_daif, daif_);
                     }
                 }
@@ -7396,7 +8316,13 @@ void CPU::step(Memory& guest_memory) {
         daif_       = static_cast<std::uint8_t>((spsr >>  6u) & 0xFu);
         il_         = ((spsr >> 20u) & 0x1u) != 0u;
         pstate_ss_  = ((spsr >> 21u) & 0x1u) != 0u;
+        pstate_ssbs_ = ((spsr >> 12u) & 0x1u) != 0u;
+        pstate_pan_ = ((spsr >> 22u) & 0x1u) != 0u;
         pmu_.on_event(winios::ARMV8_EVENT_EXC_RETURN, static_cast<unsigned>(current_el_));
+        clear_exclusive_monitor();
+        if (smp_cluster_) {
+            smp_cluster_->clear_exclusive_reservation(core_id_);
+        }
         current_el_ = target_el;
         sp_sel_     = (m & 0x1u) != 0u;
         program_counter_ = new_pc;
@@ -7503,7 +8429,8 @@ void CPU::step(Memory& guest_memory) {
         const std::uint32_t op1 = (instruction >> 16u) & 0x7u;
         const std::uint32_t crm = (instruction >>  8u) & 0xFu;
         const std::uint32_t op2 = (instruction >>  5u) & 0x7u;
-        if (current_el_ == 0) {
+        const bool is_ssbs_imm = (op1 == 3u && op2 == 1u && crm <= 1u);
+        if (current_el_ == 0 && !is_ssbs_imm) {
             if (architectural_exceptions_) {
                 raise_synchronous_exception(
                     make_undefined_instruction(instruction_address));
@@ -7514,7 +8441,14 @@ void CPU::step(Memory& guest_memory) {
         bool handled = false;
         bool spsel_changed = false;
         const bool prev_spsel = sp_sel_;
-        if (op1 == 0u && op2 == 5u) {
+        if (is_ssbs_imm) {
+            pstate_ssbs_ = (crm != 0u);
+            handled = true;
+        } else if (op1 == 0u && op2 == 4u) {
+            // MSR PAN, #imm1: set or clear PSTATE.PAN bit (bit 22).
+            pstate_pan_ = (crm & 0x1u) != 0u;
+            handled = true;
+        } else if (op1 == 0u && op2 == 5u) {
             // MSR SPSel, #imm1: set or clear SPSel bit.
             // Only architectural in EL1+ (trap at EL0 is optional; we allow it).
             const bool new_spsel = (crm & 0x1u) != 0u;
@@ -7538,7 +8472,7 @@ void CPU::step(Memory& guest_memory) {
             emit_trace();
             if (spsel_changed && !is_halted_.load(std::memory_order_acquire)) {
                 if (trace_manager_ && trace_manager_->should_trace(winios::trace::TraceEventType::ContextChanged, static_cast<std::uint16_t>(core_id_))) {
-                    emit_context_changed_trace(instruction_address, program_counter_, current_el_, current_el_, prev_spsel, sp_sel_,
+                    emit_context_changed_trace(instruction_address, program_counter_, static_cast<unsigned>(current_el_), static_cast<unsigned>(current_el_), prev_spsel, sp_sel_,
                                                winios::trace::ContextChangeReason::RegisterBankSelect, daif_, daif_);
                 }
             }
@@ -7583,7 +8517,7 @@ void CPU::step(Memory& guest_memory) {
                         else if (virt_irq) intid = 27u;
                         else if (phys_irq) intid = 30u;
                     }
-                    if (irq && !(daif_ & 0x2u)) {
+                    if (irq && !(daif_ & (is_fiq ? 0x1u : 0x2u))) {
                         program_counter_ = checked_add_address(
                             instruction_address, 4u, "Instruction PC increment");
                         raise_asynchronous_exception(is_fiq, intid, is_virtual, priority);
@@ -7618,7 +8552,7 @@ void CPU::step(Memory& guest_memory) {
                         else if (virt_irq) intid = 27u;
                         else if (phys_irq) intid = 30u;
                     }
-                    if (irq && !(daif_ & 0x2u)) {
+                    if (irq && !(daif_ & (is_fiq ? 0x1u : 0x2u))) {
                         program_counter_ = checked_add_address(
                             instruction_address, 4u, "Instruction PC increment");
                         raise_asynchronous_exception(is_fiq, intid, is_virtual, priority);
@@ -7636,6 +8570,52 @@ void CPU::step(Memory& guest_memory) {
                 }
             } else if (imm7 == 5u) { // SEVL
                 event_register_ = true;
+            } else {
+                struct HintPacOp {
+                    bool valid{false};
+                    bool key_b{false};
+                    bool is_auth{false};
+                    std::size_t reg{30};
+                    std::uint64_t mod{0};
+                };
+                HintPacOp hop{};
+                switch (imm7) {
+                    case 8u:  hop = {true, false, false, 17u, read_register(16u)}; break; // PACIA1716
+                    case 10u: hop = {true, true,  false, 17u, read_register(16u)}; break; // PACIB1716
+                    case 12u: hop = {true, false, true,  17u, read_register(16u)}; break; // AUTIA1716
+                    case 14u: hop = {true, true,  true,  17u, read_register(16u)}; break; // AUTIB1716
+                    case 24u: hop = {true, false, false, 30u, 0ULL}; break;               // PACIAZ
+                    case 25u: hop = {true, false, false, 30u, get_stack_pointer()}; break;// PACIASP
+                    case 26u: hop = {true, true,  false, 30u, 0ULL}; break;               // PACIBZ
+                    case 27u: hop = {true, true,  false, 30u, get_stack_pointer()}; break;// PACIBSP
+                    case 28u: hop = {true, false, true,  30u, 0ULL}; break;               // AUTIAZ
+                    case 29u: hop = {true, false, true,  30u, get_stack_pointer()}; break;// AUTIASP
+                    case 30u: hop = {true, true,  true,  30u, 0ULL}; break;               // AUTIBZ
+                    case 31u: hop = {true, true,  true,  30u, get_stack_pointer()}; break;// AUTIBSP
+                    default: break;
+                }
+                if (hop.valid) {
+                    const std::uint64_t sctlr = mmu_.get_sctlr_el1();
+                    const bool key_enabled = hop.key_b ? ((sctlr & (1ULL << 30u)) != 0ULL)
+                                                       : ((sctlr & (1ULL << 31u)) != 0ULL);
+                    if (key_enabled) {
+                        std::uint64_t ptr = read_register(hop.reg);
+                        bool ok = true;
+                        if (hop.is_auth) {
+                            ok = hop.key_b ? pac_.execute_autib(ptr, hop.mod, instruction_address)
+                                           : pac_.execute_autia(ptr, hop.mod, instruction_address);
+                            if (!ok && pac_.get_fault_mode() == winios::cpu::PacFaultMode::TrapException) {
+                                if (raise_pac_auth_trap_or_throw(instruction_address, "PAC hint authentication failure: ")) {
+                                    return;
+                                }
+                            }
+                        } else {
+                            ok = hop.key_b ? pac_.execute_pacib(ptr, hop.mod)
+                                           : pac_.execute_pacia(ptr, hop.mod);
+                        }
+                        write_register(hop.reg, ptr);
+                    }
+                }
             }
             program_counter_ = checked_add_address(
                 instruction_address, 4u, "Instruction PC increment");
@@ -7671,6 +8651,19 @@ void CPU::step(Memory& guest_memory) {
             if (op2 == 4u) {
                 // DSB <opt>
                 if (rt == 31u) {
+                    const bool valid_opt = (crm == 1u || crm == 2u || crm == 3u ||
+                                            crm == 5u || crm == 6u || crm == 7u ||
+                                            crm == 9u || crm == 10u || crm == 11u ||
+                                            crm == 13u || crm == 14u || crm == 15u);
+                    if (!valid_opt && architectural_exceptions_) {
+                        raise_synchronous_exception(make_undefined_instruction(instruction_address));
+                        return;
+                    }
+                    ++dsb_count_;
+                    if (memory_order_model_) {
+                        memory_order_model_->record_dsb(core_id_, static_cast<std::uint8_t>(crm));
+                    }
+                    // DSB ensures completion of prior explicit memory accesses
                     std::atomic_thread_fence(std::memory_order_seq_cst);
                     program_counter_ = checked_add_address(
                         instruction_address, 4u, "Instruction PC increment");
@@ -7686,7 +8679,29 @@ void CPU::step(Memory& guest_memory) {
             if (op2 == 5u) {
                 // DMB <opt>
                 if (rt == 31u) {
-                    std::atomic_thread_fence(std::memory_order_seq_cst);
+                    const bool valid_opt = (crm == 1u || crm == 2u || crm == 3u ||
+                                            crm == 5u || crm == 6u || crm == 7u ||
+                                            crm == 9u || crm == 10u || crm == 11u ||
+                                            crm == 13u || crm == 14u || crm == 15u);
+                    if (!valid_opt && architectural_exceptions_) {
+                        raise_synchronous_exception(make_undefined_instruction(instruction_address));
+                        return;
+                    }
+                    ++dmb_count_;
+                    if (memory_order_model_) {
+                        memory_order_model_->record_dmb(core_id_, static_cast<std::uint8_t>(crm));
+                    }
+                    // DMB barrier option semantics:
+                    // ST / ISHST / OSHST / NSHST: store-store barrier
+                    // LD / ISHLD / OSHLD / NSHLD: load-load / load-store barrier
+                    // SY / ISH / OSH / NSH: full barrier
+                    if (crm == 10u || crm == 14u || crm == 2u || crm == 6u) {
+                        std::atomic_thread_fence(std::memory_order_release);
+                    } else if (crm == 9u || crm == 13u || crm == 1u || crm == 5u) {
+                        std::atomic_thread_fence(std::memory_order_acquire);
+                    } else {
+                        std::atomic_thread_fence(std::memory_order_seq_cst);
+                    }
                     program_counter_ = checked_add_address(
                         instruction_address, 4u, "Instruction PC increment");
                     emit_trace();
@@ -7701,7 +8716,18 @@ void CPU::step(Memory& guest_memory) {
             if (op2 == 6u) {
                 // ISB {<opt>}
                 if (rt == 31u) {
-                    std::atomic_thread_fence(std::memory_order_seq_cst);
+                    // ARM DDI 0487 Section C6.2.117: CRM=0b1111 (SY) is standard.
+                    if (crm != 15u && architectural_exceptions_) {
+                        raise_synchronous_exception(make_undefined_instruction(instruction_address));
+                        return;
+                    }
+                    ++isb_count_;
+                    if (memory_order_model_) {
+                        memory_order_model_->record_isb(core_id_, static_cast<std::uint8_t>(crm));
+                    }
+                    // ISB is an Instruction Synchronization Barrier, NOT a data memory fence!
+                    // Synchronizes instruction stream and context (flushes prefetch buffer and MMU cache).
+                    mmu_.invalidate_tlb_all();
                     program_counter_ = checked_add_address(
                         instruction_address, 4u, "Instruction PC increment");
                     emit_trace();
@@ -7749,16 +8775,12 @@ void CPU::step(Memory& guest_memory) {
                 const std::uint64_t va = read_zero_register_operand(*this, rt);
                 const std::uint64_t block_va =
                     va & ~(static_cast<std::uint64_t>(kCacheLineBytes) - 1u);
-                memory.check_range(block_va, static_cast<unsigned>(kCacheLineBytes),
-                                   AccessType::Write);
                 // Phase 44: the 64-byte block clear is serialized against every
                 // other guest store. It is still emitted as eight 8-byte
                 // stores, so a concurrent *reader* may observe a partially
                 // cleared block; this is documented as a model limitation.
                 auto store_guard = lock_store_serialization();
-                for (std::size_t offset = 0; offset < kCacheLineBytes; offset += 8u) {
-                    memory.write_u64(static_cast<std::size_t>(block_va + offset), 0ULL);
-                }
+                memory.cache_zero_block(block_va, kCacheLineBytes);
                 note_normal_store(block_va, kCacheLineBytes);
                 program_counter_ = checked_add_address(
                     instruction_address, 4u, "Instruction PC increment");
@@ -7768,7 +8790,6 @@ void CPU::step(Memory& guest_memory) {
 
             if ((op1 == 3u && crm == 10u && op2 == 1u) || // DC CVAC
                 (op1 == 3u && crm == 11u && op2 == 1u) || // DC CVAU
-                (op1 == 3u && crm == 14u && op2 == 1u) || // DC CIVAC
                 (op1 == 3u && crm == 5u  && op2 == 1u)) {  // IC IVAU
                 if (current_el_ == 0 && !el0_uci_enabled()) {
                     if (reject_el0_cache_op(
@@ -7785,7 +8806,8 @@ void CPU::step(Memory& guest_memory) {
                 emit_trace();
                 return;
             }
-            if (op1 == 0u && crm == 6u && op2 == 1u) { // DC IVAC
+            if ((op1 == 3u && crm == 14u && op2 == 1u) || // DC CIVAC
+                (op1 == 0u && crm == 6u  && op2 == 1u)) {  // DC IVAC
                 if (current_el_ == 0 && !el0_uci_enabled()) {
                     if (reject_el0_cache_op(
                             "Privilege violation: EL1 cache instruction executed at EL0")) {
@@ -7827,6 +8849,13 @@ void CPU::step(Memory& guest_memory) {
             }
             const std::uint64_t reg_val = read_zero_register_operand(*this, rt);
             if (crm == 7 || crm == 3) {
+                auto decode_tlbi_va = [](std::uint64_t val) noexcept -> std::uint64_t {
+                    std::uint64_t va = (val & 0x00000FFFFFFFFFFFULL) << 12u;
+                    if ((va & (1ULL << 55u)) != 0ULL) {
+                        va |= 0xFF00000000000000ULL;
+                    }
+                    return va;
+                };
                 switch (op2) {
                 case 0: // TLBI VMALLE1 / VMALLE1IS
                     mmu_.invalidate_tlb_all();
@@ -7836,7 +8865,7 @@ void CPU::step(Memory& guest_memory) {
                     break;
                 case 1: { // TLBI VAE1 / VAE1IS, Xt
                     const std::uint16_t asid = static_cast<std::uint16_t>((reg_val >> 48u) & 0xFFFFu);
-                    const std::uint64_t va = (reg_val & 0x0000FFFFFFFFFFFFULL) << 12u;
+                    const std::uint64_t va = decode_tlbi_va(reg_val);
                     mmu_.invalidate_tlb_va(va, asid, false);
                     if (crm == 3 && smp_cluster_) {
                         smp_cluster_->broadcast_tlbi_va(core_id_, va, asid, false);
@@ -7852,7 +8881,7 @@ void CPU::step(Memory& guest_memory) {
                     break;
                 }
                 case 3: { // TLBI VAAE1 / VAAE1IS, Xt
-                    const std::uint64_t va = (reg_val & 0x0000FFFFFFFFFFFFULL) << 12u;
+                    const std::uint64_t va = decode_tlbi_va(reg_val);
                     mmu_.invalidate_tlb_vaa(va, false);
                     if (crm == 3 && smp_cluster_) {
                         smp_cluster_->broadcast_tlbi_vaa(core_id_, va, false);
@@ -7861,7 +8890,7 @@ void CPU::step(Memory& guest_memory) {
                 }
                 case 5: { // TLBI VALE1 / VALE1IS, Xt
                     const std::uint16_t asid = static_cast<std::uint16_t>((reg_val >> 48u) & 0xFFFFu);
-                    const std::uint64_t va = (reg_val & 0x0000FFFFFFFFFFFFULL) << 12u;
+                    const std::uint64_t va = decode_tlbi_va(reg_val);
                     mmu_.invalidate_tlb_va(va, asid, true);
                     if (crm == 3 && smp_cluster_) {
                         smp_cluster_->broadcast_tlbi_va(core_id_, va, asid, true);
@@ -7869,7 +8898,7 @@ void CPU::step(Memory& guest_memory) {
                     break;
                 }
                 case 7: { // TLBI VAALE1 / VAALE1IS, Xt
-                    const std::uint64_t va = (reg_val & 0x0000FFFFFFFFFFFFULL) << 12u;
+                    const std::uint64_t va = decode_tlbi_va(reg_val);
                     mmu_.invalidate_tlb_vaa(va, true);
                     if (crm == 3 && smp_cluster_) {
                         smp_cluster_->broadcast_tlbi_vaa(core_id_, va, true);
@@ -7915,7 +8944,7 @@ void CPU::step(Memory& guest_memory) {
         bool spsel_changed = false;
         const bool prev_spsel = sp_sel_;
         auto can_access_el0 = [&](std::uint16_t reg_key, bool is_mrs) noexcept -> bool {
-            if (reg_key == kSysregNZCV || reg_key == kSysregFPCR || reg_key == kSysregFPSR) {
+            if (reg_key == kSysregNZCV || reg_key == kSysregFPCR || reg_key == kSysregFPSR || reg_key == kSysregSSBS) {
                 return true;
             }
             if (reg_key == kSysregDCZID_EL0) {
@@ -8078,6 +9107,12 @@ void CPU::step(Memory& guest_memory) {
             case kSysregDAIF:
                 value = static_cast<std::uint64_t>(daif_) << 6u;
                 break;
+            case kSysregSSBS:
+                value = pstate_ssbs_ ? (1ULL << 12u) : 0ULL;
+                break;
+            case kSysregPAN:
+                value = pstate_pan_ ? (1ULL << 22u) : 0ULL;
+                break;
             case kSysregCurrentEL:
                 // CurrentEL[3:2] = EL, rest = 0.
                 value = (current_el_ & 0x3u) << 2u;
@@ -8138,6 +9173,36 @@ void CPU::step(Memory& guest_memory) {
                 value = (winios::DebugArchitecture::breakpoint_count_minus_one() << 12u)
                       | (winios::DebugArchitecture::watchpoint_count_minus_one() << 20u)
                       | 0x6u; // DebugVer
+                break;
+            case kSysregAPIAKeyLo_EL1:
+                value = pac_.get_keyring().apia.lo;
+                break;
+            case kSysregAPIAKeyHi_EL1:
+                value = pac_.get_keyring().apia.hi;
+                break;
+            case kSysregAPIBKeyLo_EL1:
+                value = pac_.get_keyring().apib.lo;
+                break;
+            case kSysregAPIBKeyHi_EL1:
+                value = pac_.get_keyring().apib.hi;
+                break;
+            case kSysregAPDAKeyLo_EL1:
+                value = pac_.get_keyring().apda.lo;
+                break;
+            case kSysregAPDAKeyHi_EL1:
+                value = pac_.get_keyring().apda.hi;
+                break;
+            case kSysregAPDBKeyLo_EL1:
+                value = pac_.get_keyring().apdb.lo;
+                break;
+            case kSysregAPDBKeyHi_EL1:
+                value = pac_.get_keyring().apdb.hi;
+                break;
+            case kSysregAPGAKeyLo_EL1:
+                value = pac_.get_keyring().apga.lo;
+                break;
+            case kSysregAPGAKeyHi_EL1:
+                value = pac_.get_keyring().apga.hi;
                 break;
             case kSysregPAR_EL1:
                 value = mmu_.get_par_el1();
@@ -8516,6 +9581,12 @@ void CPU::step(Memory& guest_memory) {
                 // DAIF [9:6] bits.
                 daif_ = static_cast<std::uint8_t>((val >> 6u) & 0xFu);
                 break;
+            case kSysregSSBS:
+                pstate_ssbs_ = ((val >> 12u) & 0x1u) != 0u;
+                break;
+            case kSysregPAN:
+                pstate_pan_ = ((val >> 22u) & 0x1u) != 0u;
+                break;
             case kSysregSPSR_EL1:
                 spsr_el1_ = static_cast<std::uint32_t>(val & 0xFFFFFFFFu);
                 break;
@@ -8540,7 +9611,7 @@ void CPU::step(Memory& guest_memory) {
                 far_el1_ = val;
                 break;
             case kSysregVBAR_EL1:
-                vbar_el1_ = val;
+                vbar_el1_ = val & ~0x7FFULL;
                 break;
             case kSysregFPCR:
                 fpcr_ = static_cast<std::uint32_t>(val & 0xFFFFFFFFu);
@@ -8681,7 +9752,7 @@ void CPU::step(Memory& guest_memory) {
                 hpfar_el2_ = val;
                 break;
             case kSysregVBAR_EL2:
-                vbar_el2_ = val;
+                vbar_el2_ = val & ~0x7FFULL;
                 break;
             case kSysregHCR_EL2:
                 hcr_el2_ = val;
@@ -8723,7 +9794,7 @@ void CPU::step(Memory& guest_memory) {
                 far_el3_ = val;
                 break;
             case kSysregVBAR_EL3:
-                vbar_el3_ = val;
+                vbar_el3_ = val & ~0x7FFULL;
                 break;
             case kSysregCNTHP_CTL: {
                 auto t = get_cnthp_timer();
@@ -8968,6 +10039,66 @@ void CPU::step(Memory& guest_memory) {
                     return;
                 }
                 throw std::runtime_error("ID_AA64DFR0_EL1 is read-only");
+            case kSysregAPIAKeyLo_EL1: {
+                auto kr = pac_.get_keyring();
+                kr.apia.lo = val;
+                pac_.set_keyring(kr);
+                break;
+            }
+            case kSysregAPIAKeyHi_EL1: {
+                auto kr = pac_.get_keyring();
+                kr.apia.hi = val;
+                pac_.set_keyring(kr);
+                break;
+            }
+            case kSysregAPIBKeyLo_EL1: {
+                auto kr = pac_.get_keyring();
+                kr.apib.lo = val;
+                pac_.set_keyring(kr);
+                break;
+            }
+            case kSysregAPIBKeyHi_EL1: {
+                auto kr = pac_.get_keyring();
+                kr.apib.hi = val;
+                pac_.set_keyring(kr);
+                break;
+            }
+            case kSysregAPDAKeyLo_EL1: {
+                auto kr = pac_.get_keyring();
+                kr.apda.lo = val;
+                pac_.set_keyring(kr);
+                break;
+            }
+            case kSysregAPDAKeyHi_EL1: {
+                auto kr = pac_.get_keyring();
+                kr.apda.hi = val;
+                pac_.set_keyring(kr);
+                break;
+            }
+            case kSysregAPDBKeyLo_EL1: {
+                auto kr = pac_.get_keyring();
+                kr.apdb.lo = val;
+                pac_.set_keyring(kr);
+                break;
+            }
+            case kSysregAPDBKeyHi_EL1: {
+                auto kr = pac_.get_keyring();
+                kr.apdb.hi = val;
+                pac_.set_keyring(kr);
+                break;
+            }
+            case kSysregAPGAKeyLo_EL1: {
+                auto kr = pac_.get_keyring();
+                kr.apga.lo = val;
+                pac_.set_keyring(kr);
+                break;
+            }
+            case kSysregAPGAKeyHi_EL1: {
+                auto kr = pac_.get_keyring();
+                kr.apga.hi = val;
+                pac_.set_keyring(kr);
+                break;
+            }
             default:
                 if (key >= 0x5F40 && key <= 0x5F5F) {
                     pmu_.write_pmevcntr(key - 0x5F40, static_cast<std::uint32_t>(val));
@@ -8992,7 +10123,7 @@ void CPU::step(Memory& guest_memory) {
         emit_trace(false, false, 0, false, 0, 0, 0, true, key, sysreg_trace_val, !is_read);
         if (spsel_changed && !is_halted_.load(std::memory_order_acquire)) {
             if (trace_manager_ && trace_manager_->should_trace(winios::trace::TraceEventType::ContextChanged, static_cast<std::uint16_t>(core_id_))) {
-                emit_context_changed_trace(instruction_address, program_counter_, current_el_, current_el_, prev_spsel, sp_sel_,
+                emit_context_changed_trace(instruction_address, program_counter_, static_cast<unsigned>(current_el_), static_cast<unsigned>(current_el_), prev_spsel, sp_sel_,
                                            winios::trace::ContextChangeReason::RegisterBankSelect, daif_, daif_);
             }
         }
@@ -9040,7 +10171,7 @@ void CPU::step(Memory& guest_memory) {
         return;
     }
 
-    // Vector NOT (MVN)
+    // Vector NOT (MVN) and Vector CNT (population count per byte)
     if ((instruction & 0xBF3FFC00u) == 0x2E205800u) {
         const bool q = (instruction & 0x40000000u) != 0;
         const std::uint32_t rn = (instruction >> 5u) & 0x1Fu;
@@ -9050,6 +10181,28 @@ void CPU::step(Memory& guest_memory) {
         VectorRegister out{};
         out.low = ~n_val.low;
         out.high = q ? ~n_val.high : 0;
+
+        write_vector_register(rd, out);
+        program_counter_ = checked_add_address(
+            instruction_address, 4u, "Instruction PC increment");
+        emit_trace();
+        return;
+    }
+    if ((instruction & 0xBF3FFC00u) == 0x0E205800u) {
+        const bool q = (instruction & 0x40000000u) != 0;
+        const std::uint32_t rn = (instruction >> 5u) & 0x1Fu;
+        const std::uint32_t rd = instruction & 0x1Fu;
+
+        const VectorRegister n_val = read_vector_register(rn);
+        VectorRegister out{};
+        for (unsigned i = 0; i < 8u; ++i) {
+            const std::uint8_t b_lo = static_cast<std::uint8_t>((n_val.low >> (i * 8u)) & 0xFFu);
+            out.low |= static_cast<std::uint64_t>(std::popcount(b_lo)) << (i * 8u);
+            if (q) {
+                const std::uint8_t b_hi = static_cast<std::uint8_t>((n_val.high >> (i * 8u)) & 0xFFu);
+                out.high |= static_cast<std::uint64_t>(std::popcount(b_hi)) << (i * 8u);
+            }
+        }
 
         write_vector_register(rd, out);
         program_counter_ = checked_add_address(
@@ -9082,11 +10235,138 @@ void CPU::step(Memory& guest_memory) {
             esz = 0;
             shift = (opcode == 0b01010) ? (immhb & 0x07u) : (8u - (immhb & 0x07u));
         } else {
-            throw std::runtime_error("Reserved immh in shift immediate");
+            // immh == 0: Advanced SIMD modified immediate (MOVI, MVNI, ORR, BIC)
+            const bool op = u; // bit 29
+            const std::uint32_t cmode = (instruction >> 12u) & 0xFu;
+            const std::uint64_t imm8 = (((instruction >> 16u) & 0x7u) << 5u) | ((instruction >> 5u) & 0x1Fu);
+            std::uint64_t imm64 = 0;
+            bool is_bic = false;
+            bool is_orr = false;
+            bool is_mvni = false;
+
+            if ((cmode & 0b1110) == 0b0000) {
+                // 32-bit element, shift = 0
+                const std::uint64_t imm32 = imm8;
+                imm64 = (imm32 << 32u) | imm32;
+                if (cmode & 1) { if (op) is_bic = true; else is_orr = true; }
+                else if (op) is_mvni = true;
+            } else if ((cmode & 0b1110) == 0b0010) {
+                // 32-bit element, shift = 8
+                const std::uint64_t imm32 = imm8 << 8u;
+                imm64 = (imm32 << 32u) | imm32;
+                if (cmode & 1) { if (op) is_bic = true; else is_orr = true; }
+                else if (op) is_mvni = true;
+            } else if ((cmode & 0b1110) == 0b0100) {
+                // 32-bit element, shift = 16
+                const std::uint64_t imm32 = imm8 << 16u;
+                imm64 = (imm32 << 32u) | imm32;
+                if (cmode & 1) { if (op) is_bic = true; else is_orr = true; }
+                else if (op) is_mvni = true;
+            } else if ((cmode & 0b1110) == 0b0110) {
+                // 32-bit element, shift = 24
+                const std::uint64_t imm32 = imm8 << 24u;
+                imm64 = (imm32 << 32u) | imm32;
+                if (cmode & 1) { if (op) is_bic = true; else is_orr = true; }
+                else if (op) is_mvni = true;
+            } else if ((cmode & 0b1100) == 0b1000) {
+                // 16-bit element, shift = (cmode & 2) ? 8 : 0
+                const std::uint64_t shift16 = (cmode & 2) ? 8u : 0u;
+                const std::uint64_t imm16 = imm8 << shift16;
+                imm64 = (imm16 << 48u) | (imm16 << 32u) | (imm16 << 16u) | imm16;
+                if (cmode & 1) { if (op) is_bic = true; else is_orr = true; }
+                else if (op) is_mvni = true;
+            } else if (cmode == 0b1100) {
+                // 32-bit shifting ones: (imm8 << 8) | 0xFF
+                const std::uint64_t imm32 = (imm8 << 8u) | 0xFFu;
+                imm64 = (imm32 << 32u) | imm32;
+                if (op) is_mvni = true;
+            } else if (cmode == 0b1101) {
+                // 32-bit shifting ones: (imm8 << 16) | 0xFFFF
+                const std::uint64_t imm32 = (imm8 << 16u) | 0xFFFFu;
+                imm64 = (imm32 << 32u) | imm32;
+                if (op) is_mvni = true;
+            } else if (cmode == 0b1110) {
+                if (!op) {
+                    // 8-bit element: replicate imm8 across all bytes
+                    imm64 = imm8 * 0x0101010101010101ULL;
+                } else {
+                    // 64-bit scalar / vector with bitmask
+                    for (unsigned b = 0; b < 8; ++b) {
+                        if ((imm8 >> b) & 1u) imm64 |= (0xFFULL << (b * 8u));
+                    }
+                }
+            } else if (cmode == 0b1111) {
+                // Floating-point or 64-bit bitmask
+                for (unsigned b = 0; b < 8; ++b) {
+                    if ((imm8 >> b) & 1u) imm64 |= (0xFFULL << (b * 8u));
+                }
+            }
+
+            VectorRegister out{};
+            if (is_orr) {
+                const VectorRegister old = read_vector_register(rd);
+                out.low = old.low | imm64;
+                out.high = q ? (old.high | imm64) : 0;
+            } else if (is_bic) {
+                const VectorRegister old = read_vector_register(rd);
+                out.low = old.low & ~imm64;
+                out.high = q ? (old.high & ~imm64) : 0;
+            } else if (is_mvni) {
+                out.low = ~imm64;
+                out.high = q ? ~imm64 : 0;
+            } else {
+                // MOVI
+                out.low = imm64;
+                out.high = q ? imm64 : 0;
+            }
+            write_vector_register(rd, out);
+            program_counter_ = checked_add_address(instruction_address, 4u, "Instruction PC increment");
+            emit_trace();
+            return;
         }
 
         const VectorRegister n_val = read_vector_register(rn);
         VectorRegister out{};
+        if (opcode == 0b10100) { // SSHLL/USHLL (+ SXTL/UXTL when shift == 0)
+            if (esz >= 3) {
+                throw std::runtime_error("Unsupported shift-left-long element size");
+            }
+            const unsigned shift_left =
+                (esz == 2) ? (immhb & 0x1Fu) : (esz == 1) ? (immhb & 0x0Fu) : (immhb & 0x07u);
+            const unsigned desz = esz + 1u;
+            const unsigned lane_count = 8u >> esz;
+            const unsigned src_offset = q ? lane_count : 0u;
+            for (unsigned i = 0; i < lane_count; ++i) {
+                const std::uint64_t raw = get_vec_lane(n_val, src_offset + i, esz);
+                const std::uint64_t widened = !u ? static_cast<std::uint64_t>(sign_extend(raw, esz)) : raw;
+                const std::uint64_t res = (widened << shift_left) & vec_cmp_mask(true, desz);
+                set_vec_lane(out, i, desz, res);
+            }
+            write_vector_register(rd, out);
+            program_counter_ = checked_add_address(instruction_address, 4u, "Instruction PC increment");
+            emit_trace();
+            return;
+        } else if (opcode == 0b10000 || opcode == 0b10001) { // SHRN (q=0) / SHRN2 (q=1), RSHRN
+            if (esz >= 3) {
+                throw std::runtime_error("Unsupported shift-right-narrow element size");
+            }
+            const unsigned lane_count = 8u >> esz;
+            out = q ? read_vector_register(rd) : VectorRegister{};
+            const unsigned dst_offset = q ? lane_count : 0u;
+            for (unsigned i = 0; i < lane_count; ++i) {
+                std::uint64_t val = get_vec_lane(n_val, i, esz + 1u);
+                if (opcode == 0b10001 && shift > 0) {
+                    val += (1ULL << (shift - 1u));
+                }
+                const std::uint64_t res = (val >> shift) & vec_cmp_mask(true, esz);
+                set_vec_lane(out, dst_offset + i, esz, res);
+            }
+            if (!q) out.high = 0;
+            write_vector_register(rd, out);
+            program_counter_ = checked_add_address(instruction_address, 4u, "Instruction PC increment");
+            emit_trace();
+            return;
+        }
         const unsigned lane_count = q ? (16u >> esz) : (8u >> esz);
         for (unsigned i = 0; i < lane_count; ++i) {
             const std::uint64_t val = get_vec_lane(n_val, i, esz);
@@ -9187,8 +10467,9 @@ void CPU::step(Memory& guest_memory) {
         return;
     }
 
-    // 4. Advanced SIMD 2-Reg Misc (ABS, NEG, Zero comparisons, Narrowing)
-    if ((instruction & 0x9F200C00u) == 0x0E200800u) {
+    // 4. Advanced SIMD 2-Reg Misc (ABS, NEG, Zero comparisons, Narrowing, Scalar Float)
+    if ((instruction & 0x8F200C00u) == 0x0E200800u) {
+        const bool is_scalar = (instruction & 0x10000000u) != 0;
         const bool q = (instruction & 0x40000000u) != 0;
         const bool u = (instruction & 0x20000000u) != 0;
         const std::uint32_t size = (instruction >> 22u) & 0x3u;
@@ -9199,10 +10480,10 @@ void CPU::step(Memory& guest_memory) {
 
         if (op_hi == 0b00000) {
             if ((op_lo & 0x8u) == 0) { // Integer 2-reg misc
-                if (size == 3 && !q) throw std::runtime_error("1D 2-reg misc not supported");
+                if (size == 3 && !q && !is_scalar) throw std::runtime_error("1D 2-reg misc not supported");
                 const VectorRegister n_val = read_vector_register(rn);
                 VectorRegister out{};
-                const unsigned lane_count = q ? (16u >> size) : (8u >> size);
+                const unsigned lane_count = is_scalar ? 1u : (q ? (16u >> size) : (8u >> size));
                 for (unsigned i = 0; i < lane_count; ++i) {
                     const std::uint64_t val = get_vec_lane(n_val, i, size);
                     const std::int64_t sval = sign_extend(val, size);
@@ -9225,7 +10506,12 @@ void CPU::step(Memory& guest_memory) {
                     }
                     set_vec_lane(out, i, size, res);
                 }
-                if (!q) out.high = 0;
+                if (is_scalar) {
+                    out.high = 0;
+                    if (size < 3) out.low &= vec_cmp_mask(true, size);
+                } else if (!q) {
+                    out.high = 0;
+                }
                 write_vector_register(rd, out);
                 program_counter_ = checked_add_address(instruction_address, 4u, "Instruction PC increment");
                 emit_trace();
@@ -9233,11 +10519,11 @@ void CPU::step(Memory& guest_memory) {
             } else { // Floating-point 2-reg misc (FABS, FNEG, FCMEQ0, FCMGE0, FCMGT0, FCMLE0, FCMLT0)
                 const bool bit23 = (size & 2u) != 0;
                 const std::uint32_t sz = size & 1u;
-                if (!bit23 || (sz == 1 && !q)) {
+                if (!bit23 || (sz == 1 && !q && !is_scalar)) {
                     throw std::runtime_error("Invalid 2-reg misc float encoding");
                 }
                 const unsigned esz = (sz == 0) ? 2u : 3u;
-                const unsigned lane_count = q ? (16u >> esz) : (8u >> esz);
+                const unsigned lane_count = is_scalar ? 1u : (q ? (16u >> esz) : (8u >> esz));
                 const VectorRegister n_val = read_vector_register(rn);
                 VectorRegister out{};
                 for (unsigned i = 0; i < lane_count; ++i) {
@@ -9273,14 +10559,19 @@ void CPU::step(Memory& guest_memory) {
                     }
                     set_vec_lane(out, i, esz, res);
                 }
-                if (!q) out.high = 0;
+                if (is_scalar) {
+                    out.high = 0;
+                    if (sz == 0) out.low &= 0xFFFFFFFFull;
+                } else if (!q) {
+                    out.high = 0;
+                }
                 write_vector_register(rd, out);
                 program_counter_ = checked_add_address(instruction_address, 4u, "Instruction PC increment");
                 emit_trace();
                 return;
             }
         } else if (op_hi == 0b00001) {
-            if ((op_lo == 0b00101 || op_lo == 0b01001) && size < 3) { // Narrowing (XTN, SQXTN, UQXTN)
+            if ((op_lo == 0b00101 || op_lo == 0b01001) && size < 3 && !is_scalar) { // Narrowing (XTN, SQXTN, UQXTN)
                 int op = 0;
                 if (op_lo == 0b00101 && !u) op = 0; // XTN
                 else if (op_lo == 0b01001 && !u) op = 1; // SQXTN
@@ -9311,14 +10602,30 @@ void CPU::step(Memory& guest_memory) {
                 program_counter_ = checked_add_address(instruction_address, 4u, "Instruction PC increment");
                 emit_trace();
                 return;
+            } else if (op_lo == 0b00111 && size < 3 && !is_scalar) { // SHLL (q=0) / SHLL2 (q=1)
+                const unsigned shift = 8u << size;
+                const unsigned desz = size + 1u;
+                const unsigned lane_count = 8u >> size;
+                const unsigned src_offset = q ? lane_count : 0u;
+                const VectorRegister n_val = read_vector_register(rn);
+                VectorRegister out{};
+                for (unsigned i = 0; i < lane_count; ++i) {
+                    const std::uint64_t raw = get_vec_lane(n_val, src_offset + i, size);
+                    const std::uint64_t res = (raw << shift) & vec_cmp_mask(true, desz);
+                    set_vec_lane(out, i, desz, res);
+                }
+                write_vector_register(rd, out);
+                program_counter_ = checked_add_address(instruction_address, 4u, "Instruction PC increment");
+                emit_trace();
+                return;
             } else if (op_lo == 0b11111 || op_lo == 0b11011 || op_lo == 0b10111) { // Floating-point conversions & FSQRT
                 const bool bit23 = (size & 2u) != 0;
                 const std::uint32_t sz = size & 1u;
-                if (sz == 1 && !q) {
+                if (sz == 1 && !q && !is_scalar) {
                     throw std::runtime_error("1D 2-reg misc float is unallocated");
                 }
                 const unsigned esz = (sz == 0) ? 2u : 3u;
-                const unsigned lane_count = q ? (16u >> esz) : (8u >> esz);
+                const unsigned lane_count = is_scalar ? 1u : (q ? (16u >> esz) : (8u >> esz));
                 const VectorRegister n_val = read_vector_register(rn);
                 VectorRegister out{};
                 for (unsigned i = 0; i < lane_count; ++i) {
@@ -9356,7 +10663,12 @@ void CPU::step(Memory& guest_memory) {
                     }
                     set_vec_lane(out, i, esz, res);
                 }
-                if (!q) out.high = 0;
+                if (is_scalar) {
+                    out.high = 0;
+                    if (sz == 0) out.low &= 0xFFFFFFFFull;
+                } else if (!q) {
+                    out.high = 0;
+                }
                 write_vector_register(rd, out);
                 program_counter_ = checked_add_address(instruction_address, 4u, "Instruction PC increment");
                 emit_trace();
@@ -9397,6 +10709,23 @@ void CPU::step(Memory& guest_memory) {
                 const std::uint64_t b_raw = get_vec_lane(m_val, src_offset + i, size);
                 const std::uint64_t b = !u ? static_cast<std::uint64_t>(sign_extend(b_raw, size)) : b_raw;
                 res = (opcode == 0b00010) ? (a + b) : (a - b);
+            } else if (opcode == 0b11000 || opcode == 0b10000 || opcode == 0b10100) { // SMULL/UMULL, SMLAL/UMLAL, SMLSL/UMLSL
+                const std::uint64_t a_raw = get_vec_lane(n_val, src_offset + i, size);
+                const std::uint64_t b_raw = get_vec_lane(m_val, src_offset + i, size);
+                std::uint64_t prod = 0;
+                if (!u) {
+                    const std::int64_t a = sign_extend(a_raw, size);
+                    const std::int64_t b = sign_extend(b_raw, size);
+                    prod = static_cast<std::uint64_t>(a * b);
+                } else {
+                    prod = a_raw * b_raw;
+                }
+                if (opcode == 0b11000) {
+                    res = prod;
+                } else {
+                    const std::uint64_t acc = get_vec_lane(read_vector_register(rd), i, desz);
+                    res = (opcode == 0b10000) ? (acc + prod) : (acc - prod);
+                }
             } else {
                 throw std::runtime_error("Unsupported 3-different opcode");
             }
@@ -9408,8 +10737,9 @@ void CPU::step(Memory& guest_memory) {
         return;
     }
 
-    // 5b. Advanced SIMD 3-Same Floating-Point
-    if ((instruction & 0x9F200400u) == 0x0E200400u && (((instruction >> 11u) & 0x18u) == 0x18u)) {
+    // 5b. Advanced SIMD 3-Same Floating-Point (Vector and Scalar)
+    if ((instruction & 0x8F200400u) == 0x0E200400u && (((instruction >> 11u) & 0x18u) == 0x18u)) {
+        const bool is_scalar = (instruction & 0x10000000u) != 0;
         const bool q = (instruction & 0x40000000u) != 0;
         const bool u = (instruction & 0x20000000u) != 0;
         const bool bit23 = (instruction & (1u << 23u)) != 0;
@@ -9419,7 +10749,7 @@ void CPU::step(Memory& guest_memory) {
         const std::uint32_t rn = (instruction >> 5u) & 0x1Fu;
         const std::uint32_t rd = instruction & 0x1Fu;
 
-        if (sz == 1 && !q) {
+        if (sz == 1 && !q && !is_scalar) {
             throw std::runtime_error("1D SIMD 3-same float is unallocated");
         }
 
@@ -9428,9 +10758,9 @@ void CPU::step(Memory& guest_memory) {
         VectorRegister out{};
 
         const unsigned esz = (sz == 0) ? 2u : 3u;
-        const unsigned lane_count = q ? (16u >> esz) : (8u >> esz);
+        const unsigned lane_count = is_scalar ? 1u : (q ? (16u >> esz) : (8u >> esz));
 
-        const bool is_pairwise = u && (opcode == 0b11010 || opcode == 0b11110 || opcode == 0b11000);
+        const bool is_pairwise = !is_scalar && u && ((opcode == 0b11010 && !bit23) || opcode == 0b11110 || opcode == 0b11000);
         if (is_pairwise) {
             const unsigned half = lane_count / 2;
             for (unsigned i = 0; i < half; ++i) {
@@ -9482,7 +10812,9 @@ void CPU::step(Memory& guest_memory) {
                     const float a = std::bit_cast<float>(static_cast<std::uint32_t>(get_vec_lane(n_val, i, 2)));
                     const float b = std::bit_cast<float>(static_cast<std::uint32_t>(get_vec_lane(m_val, i, 2)));
                     if (opcode == 0b11010) {
-                        res = std::bit_cast<std::uint32_t>(bit23 ? (a - b) : (a + b)); // FSUB / FADD
+                        if (!u) res = std::bit_cast<std::uint32_t>(bit23 ? (a - b) : (a + b)); // FSUB / FADD
+                        else if (u && bit23) res = std::bit_cast<std::uint32_t>(std::fabs(a - b)); // FABD
+                        else throw std::runtime_error("Unsupported 3-same float opcode");
                     } else if (opcode == 0b11011 && u && !bit23) { // FMUL
                         res = std::bit_cast<std::uint32_t>(a * b);
                     } else if (opcode == 0b11111 && u && !bit23) { // FDIV
@@ -9503,7 +10835,9 @@ void CPU::step(Memory& guest_memory) {
                     const double a = std::bit_cast<double>(get_vec_lane(n_val, i, 3));
                     const double b = std::bit_cast<double>(get_vec_lane(m_val, i, 3));
                     if (opcode == 0b11010) {
-                        res = std::bit_cast<std::uint64_t>(bit23 ? (a - b) : (a + b)); // FSUB / FADD
+                        if (!u) res = std::bit_cast<std::uint64_t>(bit23 ? (a - b) : (a + b)); // FSUB / FADD
+                        else if (u && bit23) res = std::bit_cast<std::uint64_t>(std::fabs(a - b)); // FABD
+                        else throw std::runtime_error("Unsupported 3-same float opcode");
                     } else if (opcode == 0b11011 && u && !bit23) { // FMUL
                         res = std::bit_cast<std::uint64_t>(a * b);
                     } else if (opcode == 0b11111 && u && !bit23) { // FDIV
@@ -9524,7 +10858,12 @@ void CPU::step(Memory& guest_memory) {
                 set_vec_lane(out, i, esz, res);
             }
         }
-        if (!q) out.high = 0;
+        if (is_scalar) {
+            out.high = 0;
+            if (sz == 0) out.low &= 0xFFFFFFFFull;
+        } else if (!q) {
+            out.high = 0;
+        }
         write_vector_register(rd, out);
         program_counter_ = checked_add_address(instruction_address, 4u, "Instruction PC increment");
         emit_trace();
@@ -9578,6 +10917,9 @@ void CPU::step(Memory& guest_memory) {
                     res = u ? umax_op(left, right, size) : smax_op(left, right, size);
                 } else if (opcode == 0b01101 && size < 3) { // SMIN (u=0), UMIN (u=1)
                     res = u ? umin_op(left, right, size) : smin_op(left, right, size);
+                } else if (opcode == 0b10010 && size < 3) { // MLA (u=0), MLS (u=1)
+                    const std::uint64_t acc = get_vec_lane(read_vector_register(rd), i, size);
+                    res = (u ? (acc - (left * right)) : (acc + (left * right))) & vec_cmp_mask(true, size);
                 } else if (opcode == 0b10011 && !u && size < 3) { // MUL
                     res = left * right;
                 } else if (opcode == 0b10001) { // CMTST (u=0), CMEQ (u=1)
@@ -9589,7 +10931,9 @@ void CPU::step(Memory& guest_memory) {
                 } else if (opcode == 0b01000) { // SSHL (u=0), USHL (u=1)
                     res = u ? ushl_op(left, right, size) : sshl_op(left, right, size);
                 } else {
-                    throw std::runtime_error("Unsupported 3-same integer opcode");
+                    char hex_buf[32];
+                    std::snprintf(hex_buf, sizeof(hex_buf), "0x%08X", instruction);
+                    throw std::runtime_error("Unsupported 3-same integer opcode " + std::string(hex_buf) + " op=" + std::to_string(opcode) + " u=" + std::to_string(u));
                 }
                 set_vec_lane(out, i, size, res);
             }
@@ -9605,7 +10949,7 @@ void CPU::step(Memory& guest_memory) {
     }
 
     // 3. Vector DUP, INS, UMOV (Advanced SIMD copy)
-    if ((instruction & 0xBFE08400u) == 0x0E000400u) {
+    if ((instruction & 0x9FE08400u) == 0x0E000400u) {
         const bool q = (instruction & 0x40000000u) != 0;
         const bool bit29 = (instruction & 0x20000000u) != 0;
         const std::uint32_t imm5 = (instruction >> 16u) & 0x1Fu;
@@ -9614,11 +10958,20 @@ void CPU::step(Memory& guest_memory) {
         const std::uint32_t rd = instruction & 0x1Fu;
 
         unsigned esz = 0, idx = 0;
-        if (!decode_esz_idx(imm5, esz, idx) || bit29) {
+        if (!decode_esz_idx(imm5, esz, idx)) {
             throw std::runtime_error("Invalid imm5 in SIMD copy instruction");
         }
 
-        if (op2 == 0b0001) { // DUP general
+        if (bit29) {
+            if (!q) {
+                throw std::runtime_error("Unallocated bit29 in SIMD copy instruction with Q=0");
+            }
+            const unsigned src_idx = op2 >> esz;
+            const std::uint64_t val = get_vec_lane(read_vector_register(rn), src_idx, esz);
+            VectorRegister out = read_vector_register(rd);
+            set_vec_lane(out, idx, esz, val);
+            write_vector_register(rd, out);
+        } else if (op2 == 0b0001) { // DUP general
             if (esz == 3 && !q) {
                 throw std::runtime_error("1D DUP general is unallocated");
             }
@@ -9654,6 +11007,134 @@ void CPU::step(Memory& guest_memory) {
         emit_trace();
         return;
     }
+
+    // Advanced SIMD load/store multiple structures (LD1-LD4, ST1-ST4)
+    if ((instruction & 0xBF000000u) == 0x0C000000u) {
+        const bool q = (instruction & 0x40000000u) != 0;
+        const bool is_load = (instruction & 0x00400000u) != 0;
+        const bool has_post_idx = (instruction & 0x00800000u) != 0;
+        const std::uint32_t rm = (instruction >> 16u) & 0x1Fu;
+        const std::uint32_t opc = (instruction >> 12u) & 0xFu;
+        const std::uint32_t sz = (instruction >> 10u) & 0x3u;
+        const std::uint32_t rn = (instruction >> 5u) & 0x1Fu;
+        const std::uint32_t rt = instruction & 0x1Fu;
+
+        unsigned num_regs = 0;
+        bool interleaved = false;
+        if (opc == 0b0000) { num_regs = 4; interleaved = true; }
+        else if (opc == 0b0100) { num_regs = 3; interleaved = true; }
+        else if (opc == 0b1000) { num_regs = 2; interleaved = true; }
+        else if (opc == 0b0111) { num_regs = 1; interleaved = false; }
+        else if (opc == 0b1010) { num_regs = 2; interleaved = false; }
+        else if (opc == 0b0110) { num_regs = 3; interleaved = false; }
+        else if (opc == 0b0010) { num_regs = 4; interleaved = false; }
+        else {
+            throw std::runtime_error("Unsupported SIMD multiple structure opcode");
+        }
+
+        const unsigned ebytes = 1u << sz;
+        const unsigned reg_bytes = q ? 16u : 8u;
+        const unsigned elements_per_reg = reg_bytes / ebytes;
+        const unsigned total_bytes = num_regs * reg_bytes;
+
+        std::uint64_t addr = (rn == CPU::kRegisterCount) ? get_stack_pointer() : read_register(rn);
+
+        if (is_load) {
+            std::uint8_t buf[64];
+            for (unsigned b = 0; b < total_bytes; ++b) {
+                buf[b] = memory.read_u8(pc_as_memory_offset(checked_add_address(addr, b, "SIMD load multiple")));
+            }
+            if (interleaved) {
+                VectorRegister regs[4]{};
+                for (unsigned r = 0; r < num_regs; ++r) {
+                    regs[r] = read_vector_register((rt + r) % 32u);
+                    if (!q) regs[r].high = 0;
+                }
+                unsigned buf_idx = 0;
+                for (unsigned e = 0; e < elements_per_reg; ++e) {
+                    for (unsigned r = 0; r < num_regs; ++r) {
+                        std::uint64_t elem_val = 0;
+                        for (unsigned b = 0; b < ebytes; ++b) {
+                            elem_val |= static_cast<std::uint64_t>(buf[buf_idx++]) << (b * 8u);
+                        }
+                        set_vec_lane(regs[r], e, sz, elem_val);
+                    }
+                }
+                for (unsigned r = 0; r < num_regs; ++r) {
+                    write_vector_register((rt + r) % 32u, regs[r]);
+                }
+            } else {
+                unsigned buf_idx = 0;
+                for (unsigned r = 0; r < num_regs; ++r) {
+                    VectorRegister vr{};
+                    if (!q) {
+                        std::memcpy(&vr.low, &buf[buf_idx], 8);
+                        vr.high = 0;
+                        buf_idx += 8;
+                    } else {
+                        std::memcpy(&vr.low, &buf[buf_idx], 8);
+                        std::memcpy(&vr.high, &buf[buf_idx + 8], 8);
+                        buf_idx += 16;
+                    }
+                    write_vector_register((rt + r) % 32u, vr);
+                }
+            }
+        } else {
+            std::uint8_t buf[64];
+            if (interleaved) {
+                VectorRegister regs[4]{};
+                for (unsigned r = 0; r < num_regs; ++r) {
+                    regs[r] = read_vector_register((rt + r) % 32u);
+                }
+                unsigned buf_idx = 0;
+                for (unsigned e = 0; e < elements_per_reg; ++e) {
+                    for (unsigned r = 0; r < num_regs; ++r) {
+                        std::uint64_t elem_val = get_vec_lane(regs[r], e, sz);
+                        for (unsigned b = 0; b < ebytes; ++b) {
+                            buf[buf_idx++] = static_cast<std::uint8_t>((elem_val >> (b * 8u)) & 0xFFu);
+                        }
+                    }
+                }
+            } else {
+                unsigned buf_idx = 0;
+                for (unsigned r = 0; r < num_regs; ++r) {
+                    VectorRegister vr = read_vector_register((rt + r) % 32u);
+                    if (!q) {
+                        std::memcpy(&buf[buf_idx], &vr.low, 8);
+                        buf_idx += 8;
+                    } else {
+                        std::memcpy(&buf[buf_idx], &vr.low, 8);
+                        std::memcpy(&buf[buf_idx + 8], &vr.high, 8);
+                        buf_idx += 16;
+                    }
+                }
+            }
+            for (unsigned b = 0; b < total_bytes; ++b) {
+                memory.write_u8(pc_as_memory_offset(checked_add_address(addr, b, "SIMD store multiple")), buf[b]);
+            }
+            note_normal_store(addr, total_bytes);
+        }
+
+        if (has_post_idx) {
+            std::uint64_t next_addr = 0;
+            if (rm == 31u) {
+                next_addr = checked_add_address(addr, total_bytes, "SIMD multiple post-index");
+            } else {
+                next_addr = checked_add_address(addr, read_register(rm), "SIMD multiple post-index");
+            }
+            if (rn == CPU::kRegisterCount) {
+                set_stack_pointer(next_addr);
+            } else {
+                write_register(rn, next_addr);
+            }
+        }
+
+        program_counter_ = checked_add_address(
+            instruction_address, 4u, "Instruction PC increment");
+        emit_trace();
+        return;
+    }
+
     // Phase 36: only a genuinely unallocated/reserved encoding becomes a guest
     // Undefined Instruction. An allocated encoding that this interpreter does
     // not implement stays a host limitation and keeps throwing.
@@ -9662,8 +11143,10 @@ void CPU::step(Memory& guest_memory) {
             make_undefined_instruction(instruction_address));
         return;
     }
-    throw std::runtime_error("Unsupported AArch64 instruction encoding: 0x"
-                             + std::to_string(instruction));
+    std::ostringstream uerr;
+    uerr << "Unsupported AArch64 instruction encoding: 0x"
+         << std::hex << std::setw(8) << std::setfill('0') << instruction;
+    throw std::runtime_error(uerr.str());
     } catch (const SynchronousExceptionSignal& signal) {
         // A guest data access faulted. The faulting instruction has been
         // unwound without committing register, PC or memory effects, so

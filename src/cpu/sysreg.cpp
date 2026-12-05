@@ -12,10 +12,11 @@ namespace {
 // Definition of all implemented system registers in WinIOS
 constexpr SysRegDescriptor kDescriptors[] = {
     // --- CurrentEL & PSTATE ---
-    { SysRegId::CurrentEL, "CurrentEL", make_sysreg_key(3, 0, 4, 2, 2), 3, 0, 4, 2, 2, 0, true, false, 64, 0x4, 0xFFFFFFFFFFFFFFF3ULL, 0 },
+    { SysRegId::CurrentEL, "CurrentEL", make_sysreg_key(3, 0, 4, 2, 2), 3, 0, 4, 2, 2, 1, true, false, 64, 0x4, 0xFFFFFFFFFFFFFFF3ULL, 0 },
     { SysRegId::DAIF,      "DAIF",      make_sysreg_key(3, 3, 4, 2, 1), 3, 3, 4, 2, 1, 0, true, true,  64, 0x3C0, 0xFFFFFFFFFFFFFC3FULL, 0 },
     { SysRegId::NZCV,      "NZCV",      make_sysreg_key(3, 3, 4, 2, 0), 3, 3, 4, 2, 0, 0, true, true,  64, 0, 0x0FFFFFFFFFFFFFFFULL, 0 },
     { SysRegId::SPSel,     "SPSel",     make_sysreg_key(3, 0, 4, 2, 0), 3, 0, 4, 2, 0, 1, true, true,  64, 1, 0xFFFFFFFFFFFFFFFEULL, 0 },
+    { SysRegId::SSBS,      "SSBS",      make_sysreg_key(3, 3, 4, 2, 6), 3, 3, 4, 2, 6, 0, true, true,  64, 0, 0xFFFFFFFFFFFFEFFFULL, 0 },
     { SysRegId::FPCR,      "FPCR",      make_sysreg_key(3, 3, 4, 4, 0), 3, 3, 4, 4, 0, 0, true, true,  64, 0, 0, 0 },
     { SysRegId::FPSR,      "FPSR",      make_sysreg_key(3, 3, 4, 4, 1), 3, 3, 4, 4, 1, 0, true, true,  64, 0, 0, 0 },
 
@@ -153,7 +154,19 @@ constexpr SysRegDescriptor kDescriptors[] = {
     { SysRegId::DBGWCR1_EL1,      "DBGWCR1_EL1",      make_sysreg_key(2, 0, 0, 1, 7), 2, 0, 0, 1, 7, 1, true, true,  64, 0, 0, 0 },
     { SysRegId::DBGWCR2_EL1,      "DBGWCR2_EL1",      make_sysreg_key(2, 0, 0, 2, 7), 2, 0, 0, 2, 7, 1, true, true,  64, 0, 0, 0 },
     { SysRegId::DBGWCR3_EL1,      "DBGWCR3_EL1",      make_sysreg_key(2, 0, 0, 3, 7), 2, 0, 0, 3, 7, 1, true, true,  64, 0, 0, 0 },
-    { SysRegId::ID_AA64DFR0_EL1,  "ID_AA64DFR0_EL1",  make_sysreg_key(3, 0, 0, 5, 0), 3, 0, 0, 5, 0, 1, true, false, 64, 0x0000000000303006ULL, 0, 0 }
+    { SysRegId::ID_AA64DFR0_EL1,  "ID_AA64DFR0_EL1",  make_sysreg_key(3, 0, 0, 5, 0), 3, 0, 0, 5, 0, 1, true, false, 64, 0x0000000000303006ULL, 0, 0 },
+
+    // --- Pointer Authentication Key Registers (ARM64e / ARMv8.3-A) ---
+    { SysRegId::APIAKeyLo_EL1, "APIAKeyLo_EL1", make_sysreg_key(3, 0, 2, 1, 0), 3, 0, 2, 1, 0, 1, true, true, 64, 0, 0, 0 },
+    { SysRegId::APIAKeyHi_EL1, "APIAKeyHi_EL1", make_sysreg_key(3, 0, 2, 1, 1), 3, 0, 2, 1, 1, 1, true, true, 64, 0, 0, 0 },
+    { SysRegId::APIBKeyLo_EL1, "APIBKeyLo_EL1", make_sysreg_key(3, 0, 2, 1, 2), 3, 0, 2, 1, 2, 1, true, true, 64, 0, 0, 0 },
+    { SysRegId::APIBKeyHi_EL1, "APIBKeyHi_EL1", make_sysreg_key(3, 0, 2, 1, 3), 3, 0, 2, 1, 3, 1, true, true, 64, 0, 0, 0 },
+    { SysRegId::APDAKeyLo_EL1, "APDAKeyLo_EL1", make_sysreg_key(3, 0, 2, 2, 0), 3, 0, 2, 2, 0, 1, true, true, 64, 0, 0, 0 },
+    { SysRegId::APDAKeyHi_EL1, "APDAKeyHi_EL1", make_sysreg_key(3, 0, 2, 2, 1), 3, 0, 2, 2, 1, 1, true, true, 64, 0, 0, 0 },
+    { SysRegId::APDBKeyLo_EL1, "APDBKeyLo_EL1", make_sysreg_key(3, 0, 2, 2, 2), 3, 0, 2, 2, 2, 1, true, true, 64, 0, 0, 0 },
+    { SysRegId::APDBKeyHi_EL1, "APDBKeyHi_EL1", make_sysreg_key(3, 0, 2, 2, 3), 3, 0, 2, 2, 3, 1, true, true, 64, 0, 0, 0 },
+    { SysRegId::APGAKeyLo_EL1, "APGAKeyLo_EL1", make_sysreg_key(3, 0, 2, 3, 0), 3, 0, 2, 3, 0, 1, true, true, 64, 0, 0, 0 },
+    { SysRegId::APGAKeyHi_EL1, "APGAKeyHi_EL1", make_sysreg_key(3, 0, 2, 3, 1), 3, 0, 2, 3, 1, 1, true, true, 64, 0, 0, 0 }
 };
 
 } // namespace

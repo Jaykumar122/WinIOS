@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -13,13 +14,20 @@
 #include "cpu/synchronous_exception.h"
 #include "cpu/mmu.h"
 #include "cpu/pmu.h"
+#include "cpu/pointer_auth.h"
 #include "cpu/virtual_time.h"
 
 class Memory;
 
+namespace winios::device {
+class AppleAIC;
+class VirtualDeviceBus;
+}
+
 namespace winios {
 class SMPCluster;
 class PSCIService;
+class GuestMemoryOrderModel;
 namespace trace {
 class TraceManager;
 enum class TraceEventFlags : std::uint32_t;
@@ -156,6 +164,9 @@ public:
     std::uint64_t get_vbar_el1() const noexcept { return vbar_el1_; }
     void set_vbar_el1(std::uint64_t value) noexcept { vbar_el1_ = value & ~0x7FFULL; }
 
+    // Architectural AArch32 lower EL support (iPhone 15 / Apple A16 is 64-bit only; AArch32 lower EL = false)
+    [[nodiscard]] constexpr bool supports_aarch32_lower_el() const noexcept { return false; }
+
     // Phase 36 / 52: Thread pointer system registers
     std::uint64_t get_tpidr_el0() const noexcept { return tpidr_el0_; }
     void set_tpidr_el0(std::uint64_t value) noexcept { tpidr_el0_ = value; }
@@ -190,7 +201,7 @@ public:
     std::uint64_t get_hpfar_el2() const noexcept { return hpfar_el2_; }
     void set_hpfar_el2(std::uint64_t value) noexcept { hpfar_el2_ = value; }
     std::uint64_t get_vbar_el2() const noexcept { return vbar_el2_; }
-    void set_vbar_el2(std::uint64_t value) noexcept { vbar_el2_ = value; }
+    void set_vbar_el2(std::uint64_t value) noexcept { vbar_el2_ = value & ~0x7FFULL; }
     std::uint64_t get_hcr_el2() const noexcept { return hcr_el2_; }
     void set_hcr_el2(std::uint64_t value) noexcept {
         hcr_el2_ = value;
@@ -217,6 +228,12 @@ public:
     // Phase 51: Debug Architecture accessors
     winios::DebugArchitecture& get_debug_arch() noexcept { return debug_arch_; }
     const winios::DebugArchitecture& get_debug_arch() const noexcept { return debug_arch_; }
+
+    // ARM64e Pointer Authentication accessors
+    winios::cpu::Arm64ePointerAuth& get_pac() noexcept { return pac_; }
+    const winios::cpu::Arm64ePointerAuth& get_pac() const noexcept { return pac_; }
+    void set_pac_keyring(const winios::cpu::PacKeyRing& keyring) noexcept { pac_.set_keyring(keyring); }
+    const winios::cpu::PacKeyRing& get_pac_keyring() const noexcept { return pac_.get_keyring(); }
 
     // Phase 39/50: Timer register accessors.
     std::uint64_t get_cntfrq_el0() const noexcept;
@@ -278,7 +295,7 @@ public:
     std::uint64_t get_far_el3() const noexcept { return far_el3_; }
     void set_far_el3(std::uint64_t value) noexcept { far_el3_ = value; }
     std::uint64_t get_vbar_el3() const noexcept { return vbar_el3_; }
-    void set_vbar_el3(std::uint64_t value) noexcept { vbar_el3_ = value; }
+    void set_vbar_el3(std::uint64_t value) noexcept { vbar_el3_ = value & ~0x7FFULL; }
     std::uint64_t get_scr_el3() const noexcept { return scr_el3_; }
     void set_scr_el3(std::uint64_t value) noexcept { scr_el3_ = value; }
     std::uint64_t get_cptr_el3() const noexcept { return cptr_el3_; }
@@ -292,6 +309,12 @@ public:
     // Phase 41/42: GICv3 interrupt controller and virtual interface
     winios::GICv3& get_gic() noexcept;
     const winios::GICv3& get_gic() const noexcept;
+
+    // Campaign 206: Apple Interrupt Controller (AIC) and Virtual Device Bus integration
+    void attach_aic(std::shared_ptr<winios::device::AppleAIC> aic) noexcept;
+    [[nodiscard]] std::shared_ptr<winios::device::AppleAIC> get_aic() const noexcept;
+    void attach_device_bus(std::shared_ptr<winios::device::VirtualDeviceBus> bus) noexcept;
+    [[nodiscard]] std::shared_ptr<winios::device::VirtualDeviceBus> get_device_bus() const noexcept;
 
     // Phase 42: Multicore SMP state accessors
     std::size_t get_core_id() const noexcept { return core_id_; }
@@ -307,6 +330,15 @@ public:
     winios::PSCIService* get_psci_service() noexcept { return psci_service_; }
     const winios::PSCIService* get_psci_service() const noexcept { return psci_service_; }
     void set_psci_service(winios::PSCIService* svc) noexcept { psci_service_ = svc; }
+
+    // Campaign 197: Guest Memory Ordering Architecture
+    winios::GuestMemoryOrderModel* get_memory_order_model() noexcept { return memory_order_model_; }
+    const winios::GuestMemoryOrderModel* get_memory_order_model() const noexcept { return memory_order_model_; }
+    void set_memory_order_model(winios::GuestMemoryOrderModel* model) noexcept { memory_order_model_ = model; }
+
+    std::uint64_t get_dmb_count() const noexcept { return dmb_count_; }
+    std::uint64_t get_dsb_count() const noexcept { return dsb_count_; }
+    std::uint64_t get_isb_count() const noexcept { return isb_count_; }
 
     bool is_halted() const noexcept {
         return is_halted_.load(std::memory_order_acquire);
@@ -371,6 +403,14 @@ public:
     // Phase 51 Stage 8: PSTATE.SS (bit 21). Software Step process state bit.
     bool get_pstate_ss() const noexcept { return pstate_ss_; }
     void set_pstate_ss(bool ss) noexcept { pstate_ss_ = ss; }
+
+    // Campaign 281: PSTATE.SSBS (bit 12). Speculative Store Bypass Safe process state bit.
+    bool get_pstate_ssbs() const noexcept { return pstate_ssbs_; }
+    void set_pstate_ssbs(bool ssbs) noexcept { pstate_ssbs_ = ssbs; }
+
+    // Campaign 284: PSTATE.PAN (bit 22). Privileged Access Never process state bit.
+    bool get_pstate_pan() const noexcept { return pstate_pan_; }
+    void set_pstate_pan(bool pan) noexcept { pstate_pan_ = pan; }
 
     // Evaluates whether Software Step is active in the current execution state.
     bool is_software_step_active() const noexcept;
@@ -457,6 +497,9 @@ public:
         exclusive_monitor_ = ExclusiveMonitor{valid, address, size, low, high};
     }
     void clear_exclusive_monitor() noexcept { exclusive_monitor_ = ExclusiveMonitor{}; }
+
+    [[nodiscard]] std::size_t get_reservation_granule() const noexcept { return reservation_granule_; }
+    void set_reservation_granule(std::size_t bytes) noexcept { reservation_granule_ = bytes; }
 
     // Informs the monitor that an ordinary (non-exclusive) store wrote `width`
     // bytes at `address`. Any overlapping reservation is invalidated; a
@@ -590,6 +633,7 @@ private:
     std::uint32_t fpcr_{};
     std::uint32_t fpsr_{};
     ExclusiveMonitor exclusive_monitor_{};
+    std::size_t reservation_granule_{0};
     TraceSink trace_sink_{};
 
     // Phase 35: Exception architecture state.
@@ -616,6 +660,10 @@ private:
     bool il_{false};
     // pstate_ss_: PSTATE.SS (Software Step process state bit, bit 21).
     bool pstate_ss_{false};
+    // pstate_ssbs_: PSTATE.SSBS (Speculative Store Bypass Safe bit, bit 12).
+    bool pstate_ssbs_{false};
+    // pstate_pan_: PSTATE.PAN (Privileged Access Never bit, bit 22).
+    bool pstate_pan_{false};
     // Phase 36: see architectural_exceptions().
     bool architectural_exceptions_{false};
     // Phase 37: MMU translation subsystem
@@ -634,6 +682,8 @@ private:
     std::uint64_t hcr_el2_{0};
     std::uint64_t mdcr_el2_{0};
     winios::GICv3 gic_{};
+    std::shared_ptr<winios::device::AppleAIC> aic_{nullptr};
+    std::shared_ptr<winios::device::VirtualDeviceBus> device_bus_{nullptr};
 
     // Phase 47: EL3 Secure Monitor state
     std::uint64_t sp_el3_{0};
@@ -652,6 +702,10 @@ private:
     // Phase 51: Debug Architecture state
     winios::DebugArchitecture debug_arch_{};
 
+    // ARM64e Pointer Authentication state
+    winios::cpu::Arm64ePointerAuth pac_{};
+    bool raise_pac_auth_trap_or_throw(std::uint64_t instruction_address, const char* context_label);
+
     // Phase 50: Authoritative Virtual-Time Architecture
     winios::VirtualTime local_virtual_time_{};
     winios::VirtualTime* virtual_time_{&local_virtual_time_};
@@ -660,6 +714,10 @@ private:
     std::size_t core_id_{0};
     winios::SMPCluster* smp_cluster_{nullptr};
     winios::PSCIService* psci_service_{nullptr}; // Phase 48: PSCI service
+    winios::GuestMemoryOrderModel* memory_order_model_{nullptr}; // Campaign 197: Memory ordering model
+    std::uint64_t dmb_count_{0};
+    std::uint64_t dsb_count_{0};
+    std::uint64_t isb_count_{0};
     std::atomic<bool> is_halted_{false};
     std::atomic<bool> waiting_for_interrupt_{false};
     std::atomic<bool> waiting_for_event_{false};

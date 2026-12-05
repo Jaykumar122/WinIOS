@@ -20,11 +20,13 @@ enum class ExceptionClass : std::uint32_t {
     HvcAArch64            = 0x16, // EC 0b010110
     SmcAArch64            = 0x17, // EC 0b010111
     TrappedMsrMrs         = 0x18, // EC 0b011000
+    PacTrap               = 0x1C, // EC 0b011100, Synchronous PAC Failure Trap (FPAC)
     InstructionAbortLower = 0x20, // instruction abort from a lower EL
     InstructionAbortSame  = 0x21, // instruction abort from the same EL
     PcAlignment           = 0x22, // PC alignment fault
     DataAbortLower        = 0x24, // data abort from a lower EL
     DataAbortSame         = 0x25, // data abort from the same EL
+    SpAlignment           = 0x26, // SP alignment fault (ARM DDI 0487 D1.10.2)
     BreakpointLower       = 0x30, // breakpoint from a lower EL
     BreakpointSame        = 0x31, // breakpoint from the same EL
     SoftwareStepLower     = 0x32, // software step from a lower EL
@@ -71,7 +73,7 @@ constexpr std::uint64_t kPhysicalAddressLimit = std::uint64_t{1} << 52;
 // A single synchronous exception, independent of the EL it is taken to.
 struct SynchronousException {
     ExceptionClass ec{ExceptionClass::Unknown};
-    std::uint32_t iss{0};             // ISS bits [23:0], IL excluded
+    std::uint32_t iss{0};             // ISS bits [24:0], IL excluded
     bool instruction_length_4{true};  // ESR_ELx.IL
     std::uint64_t preferred_return{0};// written to ELR_ELx
     bool has_fault_address{false};
@@ -86,7 +88,7 @@ struct SynchronousException {
     std::uint32_t esr() const noexcept {
         return (static_cast<std::uint32_t>(ec) << 26u)
              | (instruction_length_4 ? (1u << 25u) : 0u)
-             | (iss & 0x00FFFFFFu);
+             | (iss & 0x01FFFFFFu);
     }
 };
 
@@ -108,6 +110,19 @@ inline SynchronousException make_fp_simd_access_trap(std::uint64_t address) {
     e.iss = 0u;
     e.instruction_length_4 = true;
     e.preferred_return = address;
+    e.target_el = 1;
+    return e;
+}
+
+// EC 0x1C: Synchronous PAC Failure Trap (ARMv8.3 / ARMv8.6 FPAC)
+inline SynchronousException make_pac_trap(std::uint64_t address, std::uint32_t iss = 0, std::uint64_t bad_ptr = 0) {
+    SynchronousException e;
+    e.ec = ExceptionClass::PacTrap;
+    e.iss = iss & 0x01FFFFFFu;
+    e.instruction_length_4 = true;
+    e.preferred_return = address;
+    e.has_fault_address = true;
+    e.fault_address = bad_ptr;
     e.target_el = 1;
     return e;
 }
@@ -167,6 +182,17 @@ inline SynchronousException make_pc_alignment(std::uint64_t fault_address) {
     return e;
 }
 
+// SP alignment fault (ARM DDI 0487 D1.10.2): EC=0x26, ISS=0, FAR_EL1 unchanged.
+inline SynchronousException make_sp_alignment(std::uint64_t preferred_return) {
+    SynchronousException e;
+    e.ec = ExceptionClass::SpAlignment;
+    e.iss = 0u;
+    e.instruction_length_4 = true;
+    e.preferred_return = preferred_return;
+    e.has_fault_address = false;
+    return e;
+}
+
 // Instruction abort: FAR and ELR both hold the faulting fetch address.
 inline SynchronousException make_instruction_abort(bool same_el, FaultStatus fsc,
                                                    std::uint64_t fault_address,
@@ -191,11 +217,18 @@ inline SynchronousException make_data_abort(bool same_el, AccessType access,
                                             FaultStatus fsc,
                                             std::uint64_t fault_address,
                                             std::uint64_t instruction_address,
-                                            unsigned access_size) {
+                                            unsigned access_size,
+                                            bool isv = false,
+                                            unsigned srt = 0) {
     SynchronousException e;
     e.ec = same_el ? ExceptionClass::DataAbortSame : ExceptionClass::DataAbortLower;
-    e.iss = ((access == AccessType::Write ? 1u : 0u) << 6u)
-          | (static_cast<std::uint32_t>(fsc) & 0x3Fu);
+    std::uint32_t iss = ((access == AccessType::Write ? 1u : 0u) << 6u)
+                      | (static_cast<std::uint32_t>(fsc) & 0x3Fu);
+    if (isv) {
+        const std::uint32_t sas = (access_size >= 8u ? 3u : (access_size >= 4u ? 2u : (access_size >= 2u ? 1u : 0u)));
+        iss |= (1u << 24u) | (sas << 22u) | ((srt & 0x1Fu) << 16u);
+    }
+    e.iss = iss;
     e.preferred_return = instruction_address;
     e.has_fault_address = true;
     e.fault_address = fault_address;
@@ -310,10 +343,10 @@ struct ArchitecturalException {
 };
 
 // Computes the architectural vector offset relative to VBAR_ELx according to ARMv8-A D1.10
-[[nodiscard]] constexpr std::uint32_t compute_vector_offset(unsigned origin_el, unsigned target_el, bool sp_sel, ExceptionType type) noexcept {
+[[nodiscard]] constexpr std::uint32_t compute_vector_offset(unsigned origin_el, unsigned target_el, bool sp_sel, ExceptionType type, bool is_aarch32 = false) noexcept {
     std::uint32_t table_section = 0;
     if (origin_el < target_el) {
-        table_section = 0x400u; // Lower EL, AArch64
+        table_section = is_aarch32 ? 0x600u : 0x400u; // Lower EL: AArch32 (+0x600) vs AArch64 (+0x400)
     } else {
         table_section = sp_sel ? 0x200u : 0x000u; // Current EL with SPx / SP0
     }

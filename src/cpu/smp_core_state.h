@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cpu/cpu.h"
+#include "cpu/pointer_auth.h"
 #include "cpu/debug_architecture.h"
 
 #include <cstddef>
@@ -132,6 +133,8 @@ struct SmpCoreState {
     bool sp_sel{true};       // true = SP_ELx (EL1h), false = SP_EL0 (EL1t)
     bool il{false};          // PSTATE.IL (Illegal execution state)
     bool pstate_ss{false};   // PSTATE.SS (Software step)
+    bool pstate_ssbs{false}; // PSTATE.SSBS (Speculative Store Bypass Safe, bit 12)
+    bool pstate_pan{false};  // PSTATE.PAN (Privileged Access Never, bit 22)
 
     // --- A2: Advanced SIMD & Floating-Point State ---
     CPU::VectorRegister v[CPU::kVectorRegisterCount]{}; // V0–V31 (128-bit)
@@ -174,6 +177,10 @@ struct SmpCoreState {
     // --- A6: Per-Core Architectural Debug State (Stage 39) ---
     SmpDebugState debug{};
     SmpPmuState pmu{};
+
+    // --- ARM64e Pointer Authentication State (Campaign 282) ---
+    winios::cpu::PacKeyRing pac_keyring{};
+    winios::cpu::PacFaultMode pac_fault_mode{winios::cpu::PacFaultMode::TrapException};
 
     // --- Per-Core Timer Control State ---
     std::uint64_t cntp_cval_el0{0};

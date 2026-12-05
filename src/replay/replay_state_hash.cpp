@@ -42,7 +42,8 @@ void ReplayStateHash::hash_cpu(const CPU& cpu,
                                  ((static_cast<std::uint64_t>(cpu.get_current_el()) & 0x3u) << 8u) |
                                  ((static_cast<std::uint64_t>(cpu.get_sp_sel() ? 1 : 0)) << 10u) |
                                  ((static_cast<std::uint64_t>(cpu.get_il() ? 1 : 0)) << 11u) |
-                                 ((static_cast<std::uint64_t>(cpu.get_pstate_ss() ? 1 : 0)) << 12u);
+                                 ((static_cast<std::uint64_t>(cpu.get_pstate_ss() ? 1 : 0)) << 12u) |
+                                 ((static_cast<std::uint64_t>(cpu.get_pstate_ssbs() ? 1 : 0)) << 13u);
 
     std::uint8_t tmp[8];
     trace::encode_u64_le(tmp, pc); int_buf.insert(int_buf.end(), tmp, tmp + 8);
@@ -107,6 +108,10 @@ void ReplayStateHash::hash_cpu(const CPU& cpu,
     append_u64(cpu.get_ttbr1_el1());
     append_u64(cpu.get_tcr_el1());
     append_u64(cpu.get_mair_el1());
+    append_u64(cpu.get_tpidr_el0());
+    append_u64(cpu.get_tpidr_el1());
+    append_u64(cpu.get_tpidrro_el0());
+    append_u64(cpu.get_pstate_pan() ? 1u : 0u);
     const auto& pmu = cpu.get_pmu();
     append_u64(pmu.read_pmcr());
     append_u64(pmu.read_pmcntenset());
@@ -126,6 +131,19 @@ void ReplayStateHash::hash_cpu(const CPU& cpu,
     append_u64(static_cast<std::uint64_t>(cpu.exclusive_monitor_size()));
     append_u64(cpu.exclusive_monitor_low_value());
     append_u64(cpu.exclusive_monitor_high_value());
+
+    const auto& kr = cpu.get_pac_keyring();
+    append_u64(kr.apia.lo);
+    append_u64(kr.apia.hi);
+    append_u64(kr.apib.lo);
+    append_u64(kr.apib.hi);
+    append_u64(kr.apda.lo);
+    append_u64(kr.apda.hi);
+    append_u64(kr.apdb.lo);
+    append_u64(kr.apdb.hi);
+    append_u64(kr.apga.lo);
+    append_u64(kr.apga.hi);
+    append_u64(static_cast<std::uint64_t>(cpu.get_pac().get_fault_mode()));
 
     const std::uint32_t yc1 = trace::calculate_crc32c(sys_buf.data(), sys_buf.size());
     const std::uint32_t yc2 = trace::calculate_crc32c(sys_buf.data(), sys_buf.size(), yc1);

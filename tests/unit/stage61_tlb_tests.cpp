@@ -77,8 +77,8 @@ void setup_16kb_page(
     const std::uint64_t l3_table = 0x14000ULL;
 
     mmu.set_sctlr_el1(0x00C50839ULL);
-    // TCR_EL1: TG0=16KB (0b10 << 14), T0SZ=16
-    mmu.set_tcr_el1((2ULL << 14u) | 16ULL);
+    // TCR_EL1: TG0=16KB (0b10 << 14), T0SZ=28 (36-bit VA -> L2+L3)
+    mmu.set_tcr_el1((2ULL << 14u) | 28ULL);
     mmu.set_ttbr0_el1(l2_table | (static_cast<std::uint64_t>(asid) << 48u));
 
     const std::uint64_t l2_idx = (va >> 25u) & 0x7FFu;

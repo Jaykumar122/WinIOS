@@ -2,14 +2,21 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "loader/macho_loader.h"
 #include "memory/memory.h"
+
+namespace winios::cpu {
+class Arm64ePointerAuth;
+}
 
 namespace winios::loader {
 
@@ -95,7 +102,124 @@ struct DyldChainedStartsInSegmentRaw {
     std::uint32_t max_valid_pointer{0};
     std::uint16_t page_count{0};
 };
+
+// -----------------------------------------------------------------------------
+// ARM64e Chained Pointer Raw Structs (mach-o/fixup-chains.h)
+// -----------------------------------------------------------------------------
+struct DyldChainedPtrArm64eAuthRebaseRaw {
+    std::uint64_t target : 32;
+    std::uint64_t diversity : 16;
+    std::uint64_t addr_div : 1;
+    std::uint64_t key : 2;
+    std::uint64_t next : 11;
+    std::uint64_t bind : 1; // 0
+    std::uint64_t auth : 1; // 1
+};
+
+struct DyldChainedPtrArm64eAuthBindRaw {
+    std::uint64_t ordinal : 16;
+    std::uint64_t zero : 16;
+    std::uint64_t diversity : 16;
+    std::uint64_t addr_div : 1;
+    std::uint64_t key : 2;
+    std::uint64_t next : 11;
+    std::uint64_t bind : 1; // 1
+    std::uint64_t auth : 1; // 1
+};
+
+struct DyldChainedPtrArm64eRebaseRaw {
+    std::uint64_t target : 43;
+    std::uint64_t high8 : 8;
+    std::uint64_t next : 11;
+    std::uint64_t bind : 1; // 0
+    std::uint64_t auth : 1; // 0
+};
+
+struct DyldChainedPtrArm64eBindRaw {
+    std::uint64_t ordinal : 16;
+    std::uint64_t zero : 16;
+    std::uint64_t addend : 19;
+    std::uint64_t next : 11;
+    std::uint64_t bind : 1; // 1
+    std::uint64_t auth : 1; // 0
+};
 #pragma pack(pop)
+
+// -----------------------------------------------------------------------------
+// Decoded ARM64e Chained Pointer Representation & Helpers
+// -----------------------------------------------------------------------------
+struct DyldChainedPtrArm64eDecoded {
+    bool          auth{false};
+    bool          is_bind{false};
+    std::uint32_t next{0};
+    std::uint64_t target{0};
+    std::uint32_t ordinal{0};
+    std::int64_t  addend{0};
+    std::uint16_t diversity{0};
+    bool          addr_div{false};
+    std::uint8_t  key{0}; // 0=IA, 1=IB, 2=DA, 3=DB
+};
+
+inline DyldChainedPtrArm64eDecoded decode_dyld_chained_ptr_arm64e(std::uint64_t raw) noexcept {
+    DyldChainedPtrArm64eDecoded dec{};
+    dec.auth = ((raw >> 63u) & 1u) != 0;
+    dec.is_bind = ((raw >> 62u) & 1u) != 0;
+    dec.next = static_cast<std::uint32_t>((raw >> 51u) & 0x7FFu);
+    if (dec.auth) {
+        dec.key = static_cast<std::uint8_t>((raw >> 49u) & 0x3u);
+        dec.addr_div = ((raw >> 48u) & 1u) != 0;
+        dec.diversity = static_cast<std::uint16_t>((raw >> 32u) & 0xFFFFu);
+        if (dec.is_bind) {
+            dec.ordinal = static_cast<std::uint32_t>(raw & 0xFFFFu);
+        } else {
+            dec.target = raw & 0xFFFFFFFFULL;
+        }
+    } else {
+        if (dec.is_bind) {
+            dec.ordinal = static_cast<std::uint32_t>(raw & 0xFFFFu);
+            std::int64_t addend19 = static_cast<std::int64_t>((raw >> 32u) & 0x7FFFFu);
+            if ((addend19 & 0x40000) != 0) {
+                addend19 |= ~0x7FFFFULL;
+            }
+            dec.addend = addend19;
+        } else {
+            const std::uint64_t high8 = (raw >> 43u) & 0xFFu;
+            dec.target = (raw & 0x7FFFFFFFFFFULL) | (high8 << 56u);
+        }
+    }
+    return dec;
+}
+
+inline std::uint64_t encode_dyld_chained_ptr_arm64e_rebase(std::uint64_t target, std::uint16_t next) noexcept {
+    const std::uint64_t t43 = target & 0x7FFFFFFFFFFULL;
+    const std::uint64_t high8 = (target >> 56u) & 0xFFu;
+    return t43 | (high8 << 43u) | ((static_cast<std::uint64_t>(next) & 0x7FFULL) << 51u);
+}
+
+inline std::uint64_t encode_dyld_chained_ptr_arm64e_bind(std::uint16_t ordinal, std::int32_t addend, std::uint16_t next) noexcept {
+    return (static_cast<std::uint64_t>(ordinal) & 0xFFFFULL) |
+           ((static_cast<std::uint64_t>(addend) & 0x7FFFFULL) << 32u) |
+           ((static_cast<std::uint64_t>(next) & 0x7FFULL) << 51u) |
+           (1ULL << 62u); // is_bind = 1, auth = 0
+}
+
+inline std::uint64_t encode_dyld_chained_ptr_arm64e_auth_rebase(std::uint32_t target, std::uint16_t diversity, bool addr_div, std::uint8_t key, std::uint16_t next) noexcept {
+    return (static_cast<std::uint64_t>(target) & 0xFFFFFFFFULL) |
+           ((static_cast<std::uint64_t>(diversity) & 0xFFFFULL) << 32u) |
+           ((addr_div ? 1ULL : 0ULL) << 48u) |
+           ((static_cast<std::uint64_t>(key) & 0x3ULL) << 49u) |
+           ((static_cast<std::uint64_t>(next) & 0x7FFULL) << 51u) |
+           (1ULL << 63u); // auth = 1, is_bind = 0
+}
+
+inline std::uint64_t encode_dyld_chained_ptr_arm64e_auth_bind(std::uint16_t ordinal, std::uint16_t diversity, bool addr_div, std::uint8_t key, std::uint16_t next) noexcept {
+    return (static_cast<std::uint64_t>(ordinal) & 0xFFFFULL) |
+           ((static_cast<std::uint64_t>(diversity) & 0xFFFFULL) << 32u) |
+           ((addr_div ? 1ULL : 0ULL) << 48u) |
+           ((static_cast<std::uint64_t>(key) & 0x3ULL) << 49u) |
+           ((static_cast<std::uint64_t>(next) & 0x7FFULL) << 51u) |
+           (1ULL << 62u) | (1ULL << 63u); // is_bind = 1, auth = 1
+}
 
 // -----------------------------------------------------------------------------
 // Higher-Level Dyld Structures
@@ -162,6 +286,8 @@ struct DyldExportedSymbolInfo {
     std::string   reexport_name;
     bool          is_weak_definition{false};
     bool          is_reexport{false};
+    bool          is_stub_and_resolver{false};
+    std::uint64_t resolver_offset{0};
 };
 
 struct DyldSymtabSymbolInfo {
@@ -183,8 +309,24 @@ struct DyldLoadedModule {
     std::uint64_t                  base_address{0};
     std::uint64_t                  slide{0};
     std::map<std::string, std::uint64_t> exports;
+    std::set<std::string>          weak_exports; // Stage 204.7: Weakly exported symbol names
+    std::vector<std::string>       reexports; // Re-exported dynamic library dependencies
+    std::vector<std::string>       dependencies; // Stage 204.10: Explicit dependency module names
+    std::vector<std::uint64_t>     initializers; // Stage 203.9: __mod_init_func pointers
+    std::vector<std::uint64_t>     terminators; // Stage 204.10: __mod_term_func pointers
+    bool                           is_initialized{false};
+    bool                           is_terminated{false};
     std::vector<DyldBindingRecord> binding_records;
     std::vector<DyldRebaseRecord>  rebase_records;
+};
+
+struct DyldPathResolveOptions {
+    std::string executable_dir;
+    std::string loader_dir;
+    std::vector<std::string> rpaths;
+    std::vector<std::string> fallback_paths{"/usr/lib", "/usr/local/lib", "/System/Library/Frameworks"};
+    std::string sandbox_root;
+    std::function<bool(std::string_view)> file_exists_predicate{nullptr};
 };
 
 // -----------------------------------------------------------------------------
@@ -215,6 +357,10 @@ public:
     [[nodiscard]] std::optional<std::uint64_t> resolve_symbol(
         std::string_view name,
         std::uint32_t ordinal = 0) const noexcept;
+
+    // PAC Pointer Authentication Engine (optional for signing authenticated chained fixups)
+    void set_pointer_auth(cpu::Arm64ePointerAuth* pac) noexcept { pac_ = pac; }
+    [[nodiscard]] cpu::Arm64ePointerAuth* pointer_auth() const noexcept { return pac_; }
 
     // Apply rebases to guest memory (adds ASLR slide to internal pointers)
     [[nodiscard]] DyldLinkStatus apply_rebases(
@@ -254,7 +400,12 @@ public:
         std::int32_t library_ordinal,
         bool is_weak_import,
         std::optional<std::uint64_t>& out_address,
-        std::string& out_error) const noexcept;
+        std::string& out_error,
+        std::string_view caller_module_name = "") const noexcept;
+
+    // Resolve symbol across all modules with weak definition coalescing (strong overrides weak)
+    [[nodiscard]] std::optional<std::uint64_t> resolve_symbol_coalesced(
+        std::string_view name) const noexcept;
 
     // Parse modern Mach-O Export Trie (LC_DYLD_INFO_ONLY export_info or LC_DYLD_EXPORTS_TRIE)
     [[nodiscard]] static bool parse_export_trie(
@@ -274,8 +425,78 @@ public:
         std::vector<DyldSymtabSymbolInfo>& out_symbols,
         std::string& out_error);
 
+    // Parse classic LC_DYLD_INFO / LC_DYLD_INFO_ONLY rebase opcodes
+    [[nodiscard]] static bool parse_rebase_stream(
+        const void* data,
+        std::size_t size,
+        const std::vector<std::uint64_t>& segment_vmaddrs,
+        std::vector<DyldRebaseRecord>& out_rebases,
+        std::string& out_error);
+
+    // Parse modern or classic LC_DYLD_INFO / LC_DYLD_INFO_ONLY binding opcodes
+    [[nodiscard]] static bool parse_binding_stream(
+        const void* data,
+        std::size_t size,
+        const std::vector<std::uint64_t>& segment_vmaddrs,
+        std::vector<DyldBindingRecord>& out_bindings,
+        std::string& out_error);
+
+    // Resolve @rpath, @executable_path, @loader_path references (legacy wrapper)
+    [[nodiscard]] static std::string resolve_rpath_path(
+        std::string_view install_name,
+        const std::vector<std::string>& rpaths,
+        std::string_view executable_dir,
+        std::string_view loader_dir);
+
+    // Expand token prefixes (@executable_path, @loader_path) in a path
+    [[nodiscard]] static std::string expand_path_tokens(
+        std::string_view path,
+        std::string_view executable_dir,
+        std::string_view loader_dir);
+
+    // Lexically normalize virtual path (convert backslashes, resolve . and .., collapse //)
+    [[nodiscard]] static std::string normalize_virtual_path(std::string_view path);
+
+    // Verify whether a path stays strictly within the sandbox_root
+    [[nodiscard]] static bool is_path_sandboxed(std::string_view path, std::string_view sandbox_root);
+
+    // Comprehensive dependency path resolution conforming to Apple dyld search order
+    [[nodiscard]] static std::string resolve_dependency_path(
+        std::string_view install_name,
+        const DyldPathResolveOptions& options);
+
+    // Set module initializers
+    void set_module_initializers(std::string_view module_name, std::vector<std::uint64_t> initializers);
+
+    // Set module terminators (__mod_term_func)
+    void set_module_terminators(std::string_view module_name, std::vector<std::uint64_t> terminators);
+
+    // Set module explicit dependencies
+    void set_module_dependencies(std::string_view module_name, std::vector<std::string> dependencies);
+
+    // Validate initializer pointers (must fall within an executable segment of the module)
+    [[nodiscard]] bool validate_initializers(
+        const DyldLoadedModule& mod,
+        const std::vector<MachOSegmentInfo>& segments,
+        std::string& out_error) const noexcept;
+
+    // Collect initializers in deterministic dependency order, preventing duplicate execution
+    [[nodiscard]] std::vector<std::uint64_t> get_initialization_order(
+        const std::vector<std::string>& load_order,
+        std::vector<std::string>& out_initialized_modules);
+
+    // Compute topological bottom-up initializer execution order starting from root application module
+    [[nodiscard]] std::vector<std::uint64_t> compute_topological_initializers(
+        const std::string& root_module,
+        std::vector<std::string>& out_initialized_modules);
+
+    // Compute reverse topological termination execution order (dependents before dependencies)
+    [[nodiscard]] std::vector<std::uint64_t> compute_topological_terminators(
+        std::vector<std::string>& out_terminated_modules);
+
 private:
     std::vector<DyldLoadedModule> modules_;
+    cpu::Arm64ePointerAuth*       pac_{nullptr};
 };
 
 // -----------------------------------------------------------------------------
@@ -288,6 +509,7 @@ public:
         std::uint16_t page_size{0x1000};
         std::uint16_t pointer_format{DYLD_CHAINED_PTR_64};
         std::vector<std::uint16_t> page_starts;
+        std::vector<std::uint16_t> overflow_starts;
     };
 
     struct SyntheticImportDescriptor {
