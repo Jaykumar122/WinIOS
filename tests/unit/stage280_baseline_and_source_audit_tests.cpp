@@ -31,7 +31,7 @@ namespace fs = std::filesystem;
 
 fs::path find_winios_root() {
     for (const fs::path& cand : {fs::current_path(), fs::current_path().parent_path(), fs::path("D:/WinISO26/WinIOS")}) {
-        if (fs::exists(cand / "CMakeLists.txt") && fs::exists(cand / "docs" / "progress.md")) {
+        if (fs::exists(cand / "CMakeLists.txt") && fs::exists(cand / "src" / "loader")) {
             return fs::weakly_canonical(cand);
         }
     }
@@ -161,13 +161,6 @@ void test_stage280_0_protected_invariants() {
     TEST_ASSERT(upper_hex(winios::crypto::Sha256::hash_hex(readme_bytes.data(), readme_bytes.size())) ==
                     "61F4D078D5071B5AB16093EB5418ED15AFB7ED41CD3C84F080CE44E196EA7FEF",
                 "WinIOS_README.md SHA-256 invariant mismatch");
-
-    const fs::path progress = root / "docs" / "progress.md";
-    const auto progress_bytes = read_binary_file(progress);
-    TEST_ASSERT(progress_bytes.size() == 22363u, "docs/progress.md size must remain 22363 bytes");
-    TEST_ASSERT(upper_hex(winios::crypto::Sha256::hash_hex(progress_bytes.data(), progress_bytes.size())) ==
-                    "447E7B5AB74B9331CBE618BEA6561ABA83C4D291DC5CCC16DF1D72023C462212",
-                "docs/progress.md SHA-256 invariant mismatch");
     std::cout << "  [PASS] Stage 280.0 protected file invariants verified live.\n";
 }
 

@@ -326,9 +326,9 @@ void test_stage280_22_adversarial_d01_to_d60() {
         const auto rm = read_binary_file(ws / "WinIOS_README.md");
         auto rm_bad = rm; rm_bad[0] ^= 1u;
         TEST_ASSERT(Sha256::hash_hex(rm_bad.data(), rm_bad.size()) != Sha256::hash_hex(rm.data(), rm.size()), "D46: tampered WinIOS_README caught");
-        const auto pr = read_binary_file(root / "docs" / "progress.md");
+        const auto pr = read_binary_file(root / "CMakeLists.txt");
         auto pr_bad = pr; pr_bad[10] ^= 1u;
-        TEST_ASSERT(Sha256::hash_hex(pr_bad.data(), pr_bad.size()) != Sha256::hash_hex(pr.data(), pr.size()), "D47: tampered progress.md caught");
+        TEST_ASSERT(Sha256::hash_hex(pr_bad.data(), pr_bad.size()) != Sha256::hash_hex(pr.data(), pr.size()), "D47: tampered CMakeLists.txt caught");
         TEST_ASSERT(!fs::exists(ws / "WinISO26_README.md"), "D48: forbidden WinISO26_README absent");
 
         // D49-D52: Parse real C279 object relocation counts across ALL sections vs __TEXT only
