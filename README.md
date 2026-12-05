@@ -4,7 +4,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows%2011%20x64-0078D6.svg)](https://www.microsoft.com/windows)
 [![Compiler Policy](https://img.shields.io/badge/Compiler-%2FW4%20%2FWX%20%2Fpermissive---purple.svg)]()
 [![Target](https://img.shields.io/badge/Target-iPhone%2015%20(iPhone15%2C4%20%2F%20D37AP%20%2F%20A16%20T8120)-orange.svg)]()
-[![Tests](https://img.shields.io/badge/CTest-152%2B%20Suites%20Passing%20(100%25)-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/CTest-1311%2B%20Suites%20Passing%20(100%25)-brightgreen.svg)]()
 [![Execution](https://img.shields.io/badge/Execution-Pure%20Guest%20CPU%20(EL0)-success.svg)]()
 
 WinIOS is an experimental, high-assurance AArch64 (ARM64 / ARM64e) interpreter, Darwin userspace execution environment, and deterministic virtual platform engineered in modern C++20 for Windows 11 x64.
