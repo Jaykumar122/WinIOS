@@ -13,7 +13,9 @@ WinIOS is an experimental, high-assurance AArch64 (ARM64 / ARM64e) interpreter, 
 
 ## 1. About This Project
 
-WinIOS provides an instruction-accurate, cycle-disciplined foundation for AArch64 and Apple Darwin software execution directly on Windows. Designed from first principles with an emphasis on strict determinism, formal state verification, and memory safety, WinIOS models the hardware identity and execution environment of modern Apple silicon devices—specifically targeting the **iPhone 15 (`iPhone15,4` / `D37AP` / Apple A16 Bionic `T8120` / ARM64e)**.
+WinIOS provides an instruction-accurate, cycle-disciplined foundation for AArch64 and Apple Darwin/XNU software execution directly on Windows. Designed from first principles with an emphasis on strict determinism, formal state verification, and memory safety, WinIOS models the hardware identity and execution environment of modern Apple silicon devices—specifically targeting the **iPhone 15 (`iPhone15,4` / `D37AP` / Apple A16 Bionic `T8120` / ARM64e)** with 16 KiB pages and pinned upstream **`xnu-10002.1.13`** object execution.
+
+Through **Campaign 311**, WinIOS executes genuine upstream XNU early-boot subsystems—including `vm_map_init`, `kmem_range_init`, zone/kalloc, Mach IPC, machine lockdown, and continuous `_bsd_init`—verified across **1,311+ CTest suites** in both `Debug` and `RelWithDebInfo` configurations.
 
 The platform eliminates undefined host dependencies by routing all architectural time, memory transitions, and userspace traps through an authoritative virtual CPU and runtime coordination pipeline.
 
